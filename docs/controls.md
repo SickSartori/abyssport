@@ -71,6 +71,12 @@ Controllers are recognised by SDL: Xbox, PlayStation, Switch and most others map
 `shoulder_buttons` chooses whether L and R are the triggers (default) or the bumpers. The in-game menu opens with the
 PS / Xbox button or with Select and Start together.
 
+When the game asks for a swipe (the arrows of a fist fight or a climb), a flick of the right stick that way makes it,
+from the middle of the screen; the stick turns the camera again once the arrow is gone. A swipe prompt on screen is
+what opens this, and each time it opens it is written in the log (`touch swipe: frame ...`), so a report can say
+whether it opened. The environment variable `RECOMP_SWIPE_HINT=0` turns it off. Not yet tried in a fight with a
+controller: a report saying whether it works is welcome.
+
 ## The game's menus
 
 On the console the game's menus (the title, the main and pause menus, the options, the journal, the popups) are touch

@@ -145,7 +145,10 @@ the next start, which "Back to the launcher" makes one click away.
 
 - **Prepare stops with an error**: check that the copy is the US release PCSA00029 or the European PCSF00012, at version 1.00, that it has
   `sce_sys/package/work.bin`, and that the firmware file is `PSVUPDAT.PUP` of system update 3.74. A second run picks
-  up the files already compiled.
+  up the files already compiled. From 0.1.3 the launcher says at once when the folder chosen is not the game (an
+  archive still packed, or the folder that holds the game's) or has no licence.
+- **The game closes at once after its folder was moved**: from 0.1.3 the launcher finds the game's files again by
+  itself; with 0.1.2, choose your copy and firmware again and press Prepare.
 - **The game crashes or stops**: what it prints goes to `abyss.log`, in the `logs` folder beside the game's files
   (`game\library\decrypted\PCSA00029\recomp\logs`); the run before stays as `abyss-previous.log`. The launcher's
   About page opens the folder (Logs, Open the folder). Attach the log to a bug report, and press F5 just before the
@@ -154,6 +157,8 @@ the next start, which "Back to the launcher" makes one click away.
   and the folder with the zip to attach. Nothing is sent by itself. The dump leaves out the paths of the files it
   lists, but the log may hold your Windows user name in a path: look before you attach it.
 - **The game is not smooth**: choose the Original style, a lower internal resolution, or 30 frames per second.
+  From 0.1.3 the game presents with vsync; if it runs worse than with 0.1.2, start it with the environment variable
+  `RECOMP_PRESENT_MODE=mailbox` (0.1.2's way) and say so in a report.
 
 ## Building from source
 

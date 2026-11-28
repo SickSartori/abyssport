@@ -9,7 +9,7 @@
   launcher now makes it again where the files are (issue 8).
 - **Swipes with a controller**: when the game asks for a swipe (a fist fight's arrows, a climb's), a flick of the
   right stick that way now makes it, as the Controls page says; it only turned the camera. With the mouse captured,
-  a drag with the left button does (issue 7).
+  a drag with the left button does (issue 7). Not yet tried in a fight: the log says each time it opens.
 - **Frame rate drops on some NVIDIA cards**: from a steady 60 fps to 15-40 until the game was paused or minimised.
   The game now presents with vsync (FIFO) on every card, as it already did where mailbox was missing;
   `RECOMP_PRESENT_MODE=mailbox` brings the old way back (issue 5). With vsync the window's loop no longer spins
