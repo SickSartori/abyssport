@@ -1497,8 +1497,10 @@ void window_run(void *(*fn)(void *), void *arg) {
 
 		if (!gpu) { SDL_Delay(1); continue; }
 		if (overlay_game_paused()) { extern void gfx_shader_prep_tick(void); gfx_shader_prep_tick(); }   /* (a paused game doesn't present: the shader warm-up steps on from here, its prep card's too) */
-		/* paced with vsync too: on an NVIDIA laptop (RTX A500, 2026-11-28) the FIFO acquire didn't wait, and with vsync the
-		 * default this loop presented 700 times a second at 60 fps, a whole core more (cpu 91-116% against mailbox's 61-78) */
+		/* paced with vsync too: on an NVIDIA laptop (RTX A500, 2026-11-28), with vsync the default, this loop went round
+		 * 700 times a second at 60 fps (metrics' "window" rate) and took about a core more (cpu 91-116% against mailbox's
+		 * 61-78); paced, 60 and the same as mailbox. That the FIFO acquire didn't wait there is the likely reason, not
+		 * verified (the count may include rounds without a swapchain image) */
 		{   /* no vsync wait paces this loop: a present once the game has a new frame, else once a refresh (menus, the overlay); spinning presented ~1200 times a second and slowed the game */
 			const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
 			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
