@@ -1060,8 +1060,15 @@ void window_run(void *(*fn)(void *), void *arg) {
 		const char *pe = getenv("RECOMP_PRESENT_MODE"), *dv = SDL_GetGPUDeviceDriver(gpu);
 		/* (with mailbox, Killzone at 3x and 21:9 lost the device in about half its runs: the FRAGCOLOR copy, a blit since,
 		 * gfx_gpu.c fetch_blit) */
+		/* abyssport: vsync is the default. With mailbox Uncharted fell from a steady 60 fps to 15-40 on a player's
+		 * NVIDIA card until the game was paused or minimised, and RECOMP_PRESENT_MODE=fifo ended it (issue 5,
+		 * 2026-11-27); cards without mailbox (a Radeon RX 550's log) already ran this way. Why mailbox stalls there
+		 * isn't known: this loop's acquire is made under the renderer's lock on the word that mailbox never waits
+		 * (below), so an acquire that does wait would hold the game's draws back -- not verified.
+		 * RECOMP_PRESENT_MODE=mailbox brings it back. */
+		(void)dv;
 		SDL_GPUPresentMode pm = pe ? (!strcmp(pe, "immediate") ? SDL_GPU_PRESENTMODE_IMMEDIATE : !strcmp(pe, "mailbox") ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC)
-		                           : dv && !strcmp(dv, "vulkan") ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC;
+		                           : SDL_GPU_PRESENTMODE_VSYNC;
 		if (pm != SDL_GPU_PRESENTMODE_VSYNC && SDL_WindowSupportsGPUPresentMode(gpu, win, pm) && SDL_SetGPUSwapchainParameters(gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, pm)) self_paced = 1;
 		fprintf(stderr, "    window: present mode %s\n", !self_paced ? "vsync" : pm == SDL_GPU_PRESENTMODE_MAILBOX ? "mailbox" : "immediate");
 	}
