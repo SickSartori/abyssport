@@ -5596,6 +5596,12 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	 * Uncharted's swipe prompts draw this way into a widget-sized target (see gfx_soft.c) */
 	g_points_draw = 0;
 	if (gfx_prim_kind(d->prim) == GFX_PRIM_POINTS) {   /* RECOMP_GPU_NO_POINTS=1 drops them instead: the A/B of what the fallback costs (the target comes down and goes back up around each point draw) */
+		/* the game is drawing a swipe prompt, so it wants a swipe: the right stick's flick and the mouse's drag make one
+		 * while it shows (window.c window_touch_gesture_hint, good for 200 ms a call). Nothing told the window so in
+		 * Uncharted, and the flick the controls card promises only turned the camera (issue 7). RECOMP_SWIPE_HINT=0: off */
+		{ static int hint = -1; if (hint < 0) { const char *e = getenv("RECOMP_SWIPE_HINT"); hint = !(e && *e == '0'); }
+		  if (hint) { extern void window_touch_gesture_hint(void); window_touch_gesture_hint();
+		              static int said; if (!said) { said = 1; fprintf(stderr, "    touch swipe: a swipe prompt is drawn, the right stick's flick and the mouse's drag swipe while it shows\n"); } } }
 		static int no_points = -1, soft_points = -1; if (no_points < 0) { no_points = getenv("RECOMP_GPU_NO_POINTS") != 0; soft_points = getenv("RECOMP_GPU_SOFT_POINTS") != 0; }
 		if (no_points) return;
 		if (soft_points) { soft_fallback(d, "point sprites"); return; }   /* RECOMP_GPU_SOFT_POINTS=1: the software path's sprites, as before */
