@@ -1223,6 +1223,41 @@ void Launcher::load_art() {
     if (!background_ && !in_game_) own_background();  // a copy without its picture: one of ours, as before there is a copy
 }
 
+// The game's own files as it reads them, <recomp>/fs/app0: a junction to <recomp>/../app0 (tools/make_game.py's
+// link_dir), and a junction keeps the full path it was made with. A folder moved or renamed after the game was made
+// left it pointing at the old place: Play was offered, the game found no gamedata.bin and closed, and the launcher,
+// reading no languages from the copy, started it in English. The link is made again where the files are now; only a
+// link is ever removed, never a folder with files in it.
+void repair_app0_link(const fs::path& recomp) {
+    std::error_code error;
+    const fs::path link = recomp / "fs" / "app0", target = recomp.parent_path() / "app0";
+    if (fs::exists(link / "gamedata.bin", error) || !fs::exists(target / "gamedata.bin", error)) return;
+    const DWORD attributes = GetFileAttributesW(link.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) {
+        if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || !RemoveDirectoryW(link.c_str())) return;
+    }
+    fs::create_directories(link.parent_path(), error);
+    if (!CreateDirectoryW(link.c_str(), nullptr)) return;
+    // a mount point's reparse data: the tag, the data's length, then the two names' offsets and lengths and the names
+    // themselves (the NT path, then the one shown), each ended by a zero
+    const std::wstring shown = target.wstring(), nt = L"\\??\\" + shown;
+    const size_t nt_bytes = nt.size() * sizeof(wchar_t), shown_bytes = shown.size() * sizeof(wchar_t);
+    std::vector<unsigned char> data(16 + nt_bytes + 2 + shown_bytes + 2, 0);
+    const DWORD tag = 0xA0000003u;  // IO_REPARSE_TAG_MOUNT_POINT
+    const unsigned short lengths[] = {static_cast<unsigned short>(data.size() - 8), 0, 0, static_cast<unsigned short>(nt_bytes),
+                                      static_cast<unsigned short>(nt_bytes + 2), static_cast<unsigned short>(shown_bytes)};
+    std::memcpy(data.data(), &tag, 4);
+    std::memcpy(data.data() + 4, lengths, sizeof(lengths));
+    std::memcpy(data.data() + 16, nt.data(), nt_bytes);
+    std::memcpy(data.data() + 16 + nt_bytes + 2, shown.data(), shown_bytes);
+    HANDLE handle = CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    DWORD returned = 0;
+    const bool linked = handle != INVALID_HANDLE_VALUE &&
+                        DeviceIoControl(handle, 0x000900A4 /* FSCTL_SET_REPARSE_POINT */, data.data(), static_cast<DWORD>(data.size()), nullptr, 0, &returned, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+    if (!linked) RemoveDirectoryW(link.c_str());  // (an empty folder there would hide the reason from the next start)
+}
+
 // Where the game is: ABYSS_GAME_DIR, the build tree's game/library (the launcher runs from build/<preset>), or the
 // player's library in %LOCALAPPDATA%/abyssport. Ready: its memory image is there, made by tools/make_game.py.
 void Launcher::find_game() {
@@ -1237,6 +1272,7 @@ void Launcher::find_game() {
         if (fs::exists(candidate / "game.img", error)) {
             game_directory_ = fs::weakly_canonical(candidate, error);
             game_ready_ = true;
+            repair_app0_link(game_directory_);  // (the folder moved since the game was made)
             break;
         }
     }
