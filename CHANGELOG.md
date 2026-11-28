@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.3
+
+### Fixed
+
+- **The game after its folder was moved or renamed**: Play was offered, the game showed its window for a moment and
+  closed, and it came back in English. The link the game reads its files through kept the folder's old path; the
+  launcher now makes it again where the files are (issue 8).
+- **Swipes with a controller**: when the game asks for a swipe (a fist fight's arrows, a climb's), a flick of the
+  right stick that way now makes it, as the Controls page says; it only turned the camera. With the mouse captured,
+  a drag with the left button does (issue 7).
+- **Frame rate drops on some NVIDIA cards**: from a steady 60 fps to 15-40 until the game was paused or minimised.
+  The game now presents with vsync (FIFO) on every card, as it already did where mailbox was missing;
+  `RECOMP_PRESENT_MODE=mailbox` brings the old way back (issue 5).
+
 ## 0.1.2 (2026-11-26)
 
 ### Added
