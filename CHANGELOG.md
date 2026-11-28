@@ -13,6 +13,10 @@
 - **Frame rate drops on some NVIDIA cards**: from a steady 60 fps to 15-40 until the game was paused or minimised.
   The game now presents with vsync (FIFO) on every card, as it already did where mailbox was missing;
   `RECOMP_PRESENT_MODE=mailbox` brings the old way back (issue 5).
+- **The folder chosen as your copy** is looked at before Prepare starts work on it: a folder that is not the game
+  (an archive still packed, the wrong folder) or an encrypted copy without its licence, `sce_sys/package/work.bin`,
+  is said so at once, in the launcher's language. The game's folder one level inside the one chosen is taken by
+  itself (issue 3).
 
 ## 0.1.2 (2026-11-26)
 

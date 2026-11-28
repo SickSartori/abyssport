@@ -106,7 +106,7 @@ struct Texts {
     const char *move_hint, *select, *back, *pages_hint, *tabs_hint;
     const char *starting;
     // the first run: the game made from the player's copy (tools/make_game.py, tools/build_game.py)
-    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *duration, *compile_only;
+    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *copy_not_game, *copy_no_licence, *duration, *compile_only;
     const char *steps[7];
     const char *enter;  // the key's name in the hints
     const char *support, *support_sub, *report;
@@ -198,6 +198,8 @@ const Texts kItalian = {
     "Il file del firmware", "PSVUPDAT.PUP, aggiornamento 3.74 di PS Vita",
     "Scegli", "PREPARA", "Annulla", "Preparazione non riuscita",
     "Servono almeno %d GB liberi in %s",
+    "Questa cartella non è il gioco: non contiene eboot.bin e sce_sys. Scegli la cartella PCSA00029 o PCSF00012 stessa, estratta (non un file .zip, .7z, .pkg o .vpk, né la cartella che la contiene).",
+    "A questa copia manca la licenza, sce_sys/package/work.bin: senza non si può decifrare. Serve la cartella come NoNpDrm la copia dalla console.",
     "Una volta sola: circa 15 minuti. Il gioco viene decrittato, ricompilato e compilato su questo PC.",
     "Il gioco è pronto ma va compilato per questa versione del port: circa 6 minuti.",
     {"Decrittazione del firmware", "Decrittazione del gioco", "Controllo della versione 1.00", "Analisi del codice",
@@ -292,6 +294,8 @@ const Texts kEnglish = {
     "The firmware file", "PSVUPDAT.PUP, PS Vita system update 3.74",
     "Choose", "PREPARE", "Cancel", "Preparing failed",
     "At least %d GB must be free in %s",
+    "This folder is not the game: it has no eboot.bin and sce_sys. Choose the PCSA00029 or PCSF00012 folder itself, unpacked (not a .zip, .7z, .pkg or .vpk file, nor the folder that holds it).",
+    "This copy has no licence, sce_sys/package/work.bin: it cannot be decrypted without it. The folder is needed as NoNpDrm copies it off the console.",
     "Once only: about 15 minutes. The game is decrypted, recompiled and compiled on this PC.",
     "The game is ready but must be compiled for this version of the port: about 6 minutes.",
     {"Decrypting the firmware", "Decrypting the game", "Checking version 1.00", "Analysing the code",
@@ -391,6 +395,8 @@ const Texts kPortuguese = {
     "O arquivo do firmware", "PSVUPDAT.PUP, atualização 3.74 do sistema do PS Vita",
     "Escolher", "PREPARAR", "Cancelar", "A preparação falhou",
     "São necessários pelo menos %d GB livres em %s",
+    "Esta pasta não é o jogo: não contém eboot.bin e sce_sys. Escolha a própria pasta PCSA00029 ou PCSF00012, extraída (não um arquivo .zip, .7z, .pkg ou .vpk, nem a pasta que a contém).",
+    "Esta cópia não tem a licença, sce_sys/package/work.bin: sem ela não pode ser decifrada. É preciso a pasta como o NoNpDrm a copia do console.",
     "Só uma vez: cerca de 15 minutos. O jogo é descriptografado, recompilado e compilado neste PC.",
     "O jogo está pronto, mas precisa ser compilado para esta versão do port: cerca de 6 minutos.",
     {"Descriptografando o firmware", "Descriptografando o jogo", "Verificando a versão 1.00", "Analisando o código",
@@ -485,6 +491,8 @@ const Texts kSpanish = {
     "El archivo del firmware", "PSVUPDAT.PUP, actualización 3.74 del sistema de PS Vita",
     "Elegir", "PREPARAR", "Cancelar", "La preparación falló",
     "Se necesitan al menos %d GB libres en %s",
+    "Esta carpeta no es el juego: no contiene eboot.bin y sce_sys. Elige la propia carpeta PCSA00029 o PCSF00012, extraída (no un archivo .zip, .7z, .pkg o .vpk, ni la carpeta que la contiene).",
+    "A esta copia le falta la licencia, sce_sys/package/work.bin: sin ella no se puede descifrar. Hace falta la carpeta tal como NoNpDrm la copia de la consola.",
     "Solo una vez: unos 15 minutos. El juego se descifra, se recompila y se compila en este PC.",
     "El juego está listo, pero debe compilarse para esta versión del port: unos 6 minutos.",
     {"Descifrando el firmware", "Descifrando el juego", "Comprobando la versión 1.00", "Analizando el código",
@@ -1403,6 +1411,39 @@ void Launcher::start_setup() {
     const fs::path library = game_ready_ ? game_directory_.parent_path().parent_path().parent_path() : base / "library";
     // the game already made, only compiled again: its own library
     const fs::path recomp = remake ? library / "decrypted" / "PCSA00029" / "recomp" : game_directory_;
+    if (remake) {
+        // the folder chosen, looked at before minutes of work on it: a report came with nothing but the tools' last
+        // line (issue 3). One folder too high (an archive unpacked into a folder of its own name) is put right here.
+        auto is_game = [](const fs::path& folder) {
+            std::error_code e;
+            return fs::exists(folder / "eboot.bin", e) && fs::exists(folder / "sce_sys" / "param.sfo", e);
+        };
+        std::error_code e;
+        fs::path copy = fs::u8path(chosen_copy_);
+        if (!is_game(copy)) {
+            fs::path inside;
+            int found = 0;
+            for (const fs::directory_entry& entry : fs::directory_iterator(copy, e)) {
+                if (entry.is_directory(e) && is_game(entry.path())) {
+                    inside = entry.path();
+                    ++found;
+                }
+            }
+            if (found == 1) copy = inside;
+        }
+        // (a copy without sce_pfs is already decrypted: make_game.py says what is wrong with it, if anything)
+        const char* problem = !is_game(copy) ? t.copy_not_game
+                              : fs::exists(copy / "sce_pfs" / "files.db", e) && !fs::exists(copy / "sce_sys" / "package" / "work.bin", e) ? t.copy_no_licence
+                              : nullptr;
+        std::lock_guard<std::mutex> hold(setup_lock_);
+        if (problem) {
+            setup_error_ = problem;
+            setup_tail_.clear();
+            return;
+        }
+        const auto utf8 = copy.u8string();
+        chosen_copy_.assign(utf8.begin(), utf8.end());
+    }
     const int need_gb = remake ? 8 : 1;   // the library is 3.6 GB, the firmware and the game's copy decrypted on the way
     std::error_code error;
     fs::create_directories(base, error);
