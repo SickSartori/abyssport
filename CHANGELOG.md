@@ -19,8 +19,9 @@
   `portable.txt` next to `abyssport.exe` keeps saves and logs there instead. The first lines of `abyss.log` say where
   they are.
 - **The controller in the launcher** at times did nothing until the window was clicked: when another program opened it
-  and Windows didn't give it the focus, its input was dropped. It now works without the focus (the likely cause, not
-  one seen happen).
+  and Windows didn't give it the focus, its input was dropped. It now works without the focus, and coming back from
+  the game the launcher has the keyboard again (the arrow keys did nothing until a click). Likely causes, not seen
+  happen in a test.
 - **A tidier folder**: next to `abyssport.exe` are only `README.txt` (new: start, files, updating), `recomplauncher.json`,
   `docs` (the guide, the changelog, the controls, the licences and the source) and `files` (Python, the compiler, the
   runtime and the launcher's pictures). The installer removes the old folders on update; with the zip, copy what is
