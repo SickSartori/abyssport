@@ -79,8 +79,11 @@ the launcher says so).
 Installer: run the new installer; it installs over the old version and
 removes the files the old version had that this one no longer uses.
 
-Portable zip: extract the new version into the same folder, replacing
-the files. Versions up to 0.1.2 had the python, toolchain, runtime,
+Portable zip: the zip holds a folder named after its version
+(abyssport-0.1.3, say). Extract it, then copy what is inside that folder
+into your old abyssport folder (the one with game in it), replacing the
+files. Do not start the new folder on its own: it has no game in it and
+would make it again. Versions up to 0.1.2 had the python, toolchain, runtime,
 tools, art, fonts, licenses and source folders here: the launcher
 removes the ones it no longer uses, and you can delete them yourself.
 Do not delete the game folder.

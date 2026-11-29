@@ -12,8 +12,9 @@
   they are.
 - **A tidier folder**: next to `abyssport.exe` are only `README.txt` (new: start, files, updating), `recomplauncher.json`,
   `docs` (the guide, the changelog, the controls, the licences and the source) and `files` (Python, the compiler, the
-  runtime and the launcher's pictures). The installer removes the old folders on update; with the zip extracted over
-  an old version the launcher does at its next start. RecompLauncher's setup step runs from `files`.
+  runtime and the launcher's pictures). The installer removes the old folders on update; with the zip, copy what is
+  inside its `abyssport-0.1.3` folder over the old folder (the one with `game`), and the launcher removes them at its
+  next start. RecompLauncher's setup step runs from `files`.
 
 ### Fixed
 

@@ -67,7 +67,9 @@ Next to `abyssport.exe` are only `README.txt`, `docs` (this guide, the changelog
 The game already made and your saves are kept; the launcher only compiles the game again, a few minutes.
 
 - **Installer**: run the new one over the old version. It removes the old version's files this one no longer uses.
-- **Zip**: extract the new version into the same folder, replacing the files. The folders up to 0.1.2 kept beside
+- **Zip**: its top folder is named after the version (`abyssport-0.1.3`). Copy what is inside it into your old folder,
+  the one with `game` in it, replacing the files; a new folder on its own has no game and would make it again
+  (15 minutes). The folders up to 0.1.2 kept beside
   `abyssport.exe` (`python`, `toolchain`, `runtime`, `tools`, `art`, `fonts`, `licenses`, `source`) are removed by
   the launcher at its next start. Never delete `game`.
 - **RecompLauncher**: it updates abyssport and removes the old files by itself.
