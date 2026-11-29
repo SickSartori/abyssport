@@ -2,6 +2,14 @@
 
 ## 0.1.3
 
+### Added
+
+- **The game's own debug menu**, a switch in Settings, Game (off by default): the main menu then has the developers'
+  entries, Unlock All Chapters among them. It is the change the published patch for version 1.03 makes, found in
+  1.00 by the same name (the Lua function IsFinalRelease): asked for in issue 2. It needs the game's code made by
+  0.1.3: with a game made before, the switch says to choose your copy again (Change copy) and press Prepare.
+  RecompLauncher makes the game again by itself on this update.
+
 ### Changed
 
 - **Your saves and logs are in `Documents\abyssport`**, as mc3port's: `saves` and `logs`, opened from the launcher's

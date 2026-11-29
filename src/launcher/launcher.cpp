@@ -91,6 +91,7 @@ struct Texts {
     const char *anisotropy;
     const char *fsr, *fsr_detail, *post_aa, *post_aa_detail, *sharpen, *ssao, *ssao_detail, *shadows, *shadow_names[3];
     const char *fov, *fov_detail, *view_distance, *view_distance_detail, *language, *language_names[5], *game_language, *game_language_detail;
+    const char *debug_menu, *debug_menu_detail, *debug_menu_remake;  // the game's own debug menu (game/hooks.c uc_debug_menu)
     const char *volume, *no, *yes;
     const char *controls_lead, *tab_keys, *tab_mouse, *tab_how;
     const char *press_key, *default_keys, *none;
@@ -145,6 +146,7 @@ const Texts kItalian = {
     "Campo visivo", "1.00 è quello del gioco", "Distanza visiva", "Rocce e vegetazione spariscono più lontano",
     "Lingua del launcher", {"Automatica", "Italiano", "English", "Português", "Español"},
     "Lingua del gioco", "Testi e voci: Automatica segue Windows",
+    "Menu di debug", "Il menu degli sviluppatori: tutti i capitoli, trucchi. Dalla prossima partita", "Serve rifare il gioco: Cambia copia, scegli la tua copia, Prepara",
     "Volume", "No", "Sì",
     "I controller funzionano così come sono. Qui scegli tasti e mouse, e vedi come si gioca senza touch.",
     "Tastiera", "Mouse e controller", "Come si gioca",
@@ -241,6 +243,7 @@ const Texts kEnglish = {
     "Field of view", "1.00 is the game's own", "View distance", "Rocks and foliage fade out further away",
     "Launcher language", {"Automatic", "Italiano", "English", "Português", "Español"},
     "Game language", "Text and voices: Automatic follows Windows",
+    "Debug menu", "The developers' menu: every chapter, cheats. From the next start", "The game must be made again: Change copy, choose your copy, Prepare",
     "Volume", "No", "Yes",
     "Controllers work as they are. Here you choose keys and mouse, and see how to play without touch.",
     "Keyboard", "Mouse and controller", "How to play",
@@ -342,6 +345,7 @@ const Texts kPortuguese = {
     "Campo de visão", "1.00 é o do jogo", "Distância de visão", "Rochas e vegetação somem mais longe",
     "Idioma do launcher", {"Automático", "Italiano", "English", "Português", "Español"},
     "Idioma do jogo", "Textos e vozes: Automático segue o Windows",
+    "Menu de depuração", "O menu dos desenvolvedores: todos os capítulos, trapaças. A partir do próximo início", "É preciso refazer o jogo: Trocar cópia, escolha sua cópia, Preparar",
     "Volume", "Não", "Sim",
     "Os controles funcionam como estão. Aqui você escolhe teclas e mouse, e vê como jogar sem toque.",
     "Teclado", "Mouse e controle", "Como jogar",
@@ -438,6 +442,7 @@ const Texts kSpanish = {
     "Campo de visión", "1.00 es el del juego", "Distancia de visión", "Rocas y vegetación desaparecen más lejos",
     "Idioma del launcher", {"Automático", "Italiano", "English", "Português", "Español"},
     "Idioma del juego", "Textos y voces: Automático sigue a Windows",
+    "Menú de depuración", "El menú de los desarrolladores: todos los capítulos, trucos. Desde el próximo inicio", "Hay que rehacer el juego: Cambiar copia, elige tu copia, Preparar",
     "Volumen", "No", "Sí",
     "Los mandos funcionan tal cual. Aquí eliges teclas y ratón, y ves cómo se juega sin pantalla táctil.",
     "Teclado", "Ratón y mando", "Cómo se juega",
@@ -983,6 +988,12 @@ private:
     // game's menu started without the launcher (play.cmd), which keeps the old places in the game's folder.
     // What the launcher reads and runs (its letters and pictures, the shader recipes, Python, the compiler, the runtime):
     // the release's files/ folder, which keeps them out of the way of the player's; the build tree has them beside it.
+    // the game's code made with the debug menu's hook (0.1.3's tools/PCSA00029.toml on): its name in the code
+    bool game_has_debug_hook() const {
+        static int has = -1;
+        if (has < 0) { std::ifstream f(game_directory_ / "game.h"); const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); has = text.find("recomp_ihook_uc_debug_menu") != std::string::npos; }
+        return has == 1;
+    }
     fs::path files_directory() const { std::error_code e; return fs::is_directory(exe_directory_ / "files", e) ? exe_directory_ / "files" : exe_directory_; }
     fs::path data_directory_;
     void find_data_directory();
@@ -2285,7 +2296,10 @@ void Launcher::page_settings() {
         choice("launcher_language", "auto", language_values, t.language_names, 5, nullptr, 420);
         row(t.check_updates, t.check_updates_detail);
         choice("check_updates", "1", off_on, no_yes, 2);
-        if (!game_languages_.empty()) {
+        // the game's debug menu: a hook made into the game's code (tools/PCSA00029.toml, uc_debug_menu) -- a game made
+        // before 0.1.3 has none, and the switch says how to get it
+        row(t.debug_menu, game_has_debug_hook() ? t.debug_menu_detail : t.debug_menu_remake);
+        choice("debug_menu", "0", off_on, no_yes, 2);        if (!game_languages_.empty()) {
             // Automatic, then the copy's languages (the US copy: English, French, Spanish; the European one: English,
             // French, German, Italian, Dutch)
             std::vector<const char*> values = {"auto"}, labels = {t.language_names[0]};
