@@ -14,8 +14,8 @@
     }
   },
   "prepare": {
-    "program": ["python/python.exe"],
-    "args": ["-u", "{install}/tools/prepare.py", "--install={install}", "--game={game}", "--firmware={install}/firmware"],
+    "program": ["files/python/python.exe"],
+    "args": ["-u", "{install}/files/tools/prepare.py", "--install={install}", "--game={game}", "--firmware={install}/firmware"],
     "label": "Making the game from your copy: decrypted, recompiled and compiled on this PC (about 15 minutes, once)",
     "timeout": 3600,
     "keeps_copy": true,
@@ -27,6 +27,8 @@
     "env": { "ABYSS_LAUNCHER_PLAY": "1" }
   },
   "saves": [
+    "{documents}/abyssport/saves",
+    "{install}/saves",
     "{install}/game/library/decrypted/PCSA00029/recomp/fs/savedata0",
     "{local}/abyssport/library/decrypted/PCSA00029/recomp/fs/savedata0"
   ],
@@ -100,12 +102,15 @@
   ],
   "folders": {
     "saves": [
-      { "path": "{install}/game/library/decrypted/PCSA00029/recomp/fs/savedata0", "if": "{install}/game/library/decrypted/PCSA00029/recomp/game.img" },
-      { "path": "{local}/abyssport/library/decrypted/PCSA00029/recomp/fs/savedata0" }
+      { "path": "{install}/saves", "if": "{install}/portable.txt" },
+      { "path": "{documents}/abyssport/saves", "if": "{documents}/abyssport/saves" },
+      { "path": "{install}/game/library/decrypted/PCSA00029/recomp/fs/savedata0", "if": "{install}/game/library/decrypted/PCSA00029/recomp/fs/savedata0" },
+      { "path": "{local}/abyssport/library/decrypted/PCSA00029/recomp/fs/savedata0", "if": "{local}/abyssport/library/decrypted/PCSA00029/recomp/fs/savedata0" },
+      { "path": "{documents}/abyssport/saves" }
     ],
     "logs": [
-      { "path": "{install}/game/library/decrypted/PCSA00029/recomp/logs", "if": "{install}/game/library/decrypted/PCSA00029/recomp/game.img" },
-      { "path": "{local}/abyssport/library/decrypted/PCSA00029/recomp/logs" }
+      { "path": "{install}/logs", "if": "{install}/portable.txt" },
+      { "path": "{documents}/abyssport/logs" }
     ]
   },
   "actions": [

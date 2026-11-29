@@ -3,7 +3,7 @@
 
   python tools/prepare.py --install=<release folder> [--game=<copy folder>] [--firmware=<folder or PSVUPDAT.PUP>]
 
-  --install    the unzipped release: python/, tools/, runtime/, toolchain/ (the game is made in its game/ folder, where
+  --install    the unzipped release: files/ with python/, tools/, runtime/, toolchain/ (the game is made in its game/ folder, where
                abyssport.exe looks first)
   --game       the player's copy (PCSA00029 or PCSF00012, version 1.00, with sce_sys/package/work.bin); left out, the game
                already made is only compiled again (RecompLauncher runs the step so when the copy is gone: keeps_copy)
@@ -46,6 +46,8 @@ def main():
     parser.add_argument("--firmware")
     args = parser.parse_args()
     install = os.path.abspath(args.install)
+    # the release's tools under files/ (0.1.3 on); beside the launcher before
+    tools = os.path.join(install, "files") if os.path.isdir(os.path.join(install, "files", "tools")) else install
     python = sys.executable
     library = os.path.join(install, "game", "library")
     recomp = os.path.join(library, "decrypted", "PCSA00029", "recomp")   # (the European copy too: the same code)
@@ -66,7 +68,7 @@ def main():
                 k, n = int(m.group(1)), int(m.group(2))
                 progress(0.75 * (k - 1) / n, steps[min(k, len(steps)) - 1])
         progress(0, steps[0])
-        run([python, "-u", os.path.join(install, "tools", "make_game.py"), args.game, pup, "--library", library], making_line)
+        run([python, "-u", os.path.join(tools, "tools", "make_game.py"), args.game, pup, "--library", library], making_line)
     elif not os.path.isfile(os.path.join(recomp, "game.img")):
         sys.exit("prepare: the game isn't made yet: the player's copy is needed")
     start, span = (0.75, 0.22) if making else (0.0, 0.95)
@@ -78,8 +80,8 @@ def main():
         elif line == "linking":
             progress(start + span, "Linking")
     progress(start, "Compiling")
-    run([python, "-u", os.path.join(install, "tools", "build_game.py"), recomp, os.path.join(install, "runtime"),
-         os.path.join(install, "toolchain", "llvm-mingw"), program], building_line)
+    run([python, "-u", os.path.join(tools, "tools", "build_game.py"), recomp, os.path.join(tools, "runtime"),
+         os.path.join(tools, "toolchain", "llvm-mingw"), program], building_line)
     progress(1, "Ready to play")
 
 

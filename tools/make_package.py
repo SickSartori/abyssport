@@ -8,14 +8,17 @@ Needs a finished build (the launcher and the runtime library) and toolchain/llvm
 Downloads, pinned by version and SHA-256 and kept in dist/downloads: Python's embeddable distribution and the two
 packages tools/make_game.py needs. No game code or data goes in: the player's launcher makes those from their copy.
 
-  abyssport.exe, fonts/, art/, shaders.txt   the launcher and what it reads
-  runtime/lib, runtime/include           the runtime compiled, and the two headers the game's code includes
-  runtime/bin                            FFmpeg's DLLs, copied beside the abyss.exe the player's PC links
-  tools/                                 make_game.py, build_game.py, prepare.py (RecompLauncher's setup) and what they run
-  python/                                Python, embedded, with capstone and pycryptodome
-  toolchain/llvm-mingw                   the compiler, its x86-64 part only
-  licenses/, docs/                       the licences of what is shipped; the controls guide
-  source/                                abyssport's source at HEAD (git archive): the GPL's offer
+  abyssport.exe                          the launcher; the player's saves and logs go to Documents\abyssport
+  files/fonts, files/art, files/shaders.txt   what the launcher reads (files/: everything the player needn't open)
+  files/runtime/lib, runtime/include           the runtime compiled, and the two headers the game's code includes
+  files/runtime/bin                      FFmpeg's DLLs, copied beside the abyss.exe the player's PC links
+  files/tools/                           make_game.py, build_game.py, prepare.py (RecompLauncher's setup) and what they run
+  files/python/                          Python, embedded, with capstone and pycryptodome
+  files/toolchain/llvm-mingw             the compiler, its x86-64 part only
+  README.txt                             what a player needs first: start, where the files are, updating (tools/package_readme.txt)
+  docs/                                  README.md, CHANGELOG.md, THIRD_PARTY.md, the controls guide, licenses/
+  docs/source/                           abyssport's source at HEAD (git archive): the GPL's offer
+The root holds only the launcher, README.txt, the manifest and these two folders, as mc3port's.
 
 Beside the zip, the same folder as an installer (installer/abyssport.iss, with Inno Setup 6.6+; skipped with a
 warning when it is not installed, an error on GitHub Actions), and SHA256SUMS for both.
@@ -148,12 +151,13 @@ def main():
     out = os.path.join(dist, f"abyssport-{version}")
     if os.path.exists(out): shutil.rmtree(out)
     os.makedirs(out)
+    files = os.path.join(out, "files")   # what the launcher reads and runs, out of the player's way
 
     print("the launcher", flush=True)
     shutil.copyfile(os.path.join(build, "abyssport.exe"), os.path.join(out, "abyssport.exe"))
-    copytree(os.path.join(ROOT, "third_party", "fonts"), os.path.join(out, "fonts"))
-    copytree(os.path.join(ROOT, "res", "launcher"), os.path.join(out, "art"))
-    shutil.copyfile(os.path.join(ROOT, "res", "shaders.txt"), os.path.join(out, "shaders.txt"))
+    copytree(os.path.join(ROOT, "third_party", "fonts"), os.path.join(files, "fonts"))
+    copytree(os.path.join(ROOT, "res", "launcher"), os.path.join(files, "art"))
+    shutil.copyfile(os.path.join(ROOT, "res", "shaders.txt"), os.path.join(files, "shaders.txt"))
     # RecompLauncher reads it beside the exe; its setup step (prepare) builds the game with this release's runtime, so its
     # version is the release's: players who set up with an older one compile again
     with open(os.path.join(ROOT, "recomplauncher.json"), encoding="utf-8") as f: manifest = f.read()
@@ -162,20 +166,20 @@ def main():
     with open(os.path.join(out, "recomplauncher.json"), "w", encoding="utf-8") as f: f.write(manifest)
 
     print("the runtime", flush=True)
-    for d in ("lib", "include", "bin"): os.makedirs(os.path.join(out, "runtime", d))
-    for l in RUNTIME_LIBS: shutil.copyfile(os.path.join(build, l), os.path.join(out, "runtime", "lib", os.path.basename(l)))
-    shutil.copyfile(os.path.join(ROOT, "src", "recomp", "rt.h"), os.path.join(out, "runtime", "include", "rt.h"))
-    shutil.copyfile(os.path.join(ROOT, "src", "platform", "win32_compat.h"), os.path.join(out, "runtime", "include", "win32_compat.h"))
+    for d in ("lib", "include", "bin"): os.makedirs(os.path.join(files, "runtime", d))
+    for l in RUNTIME_LIBS: shutil.copyfile(os.path.join(build, l), os.path.join(files, "runtime", "lib", os.path.basename(l)))
+    shutil.copyfile(os.path.join(ROOT, "src", "recomp", "rt.h"), os.path.join(files, "runtime", "include", "rt.h"))
+    shutil.copyfile(os.path.join(ROOT, "src", "platform", "win32_compat.h"), os.path.join(files, "runtime", "include", "win32_compat.h"))
     for dll in glob.glob(os.path.join(glob.escape(build), "_deps", "ffmpeg-src", "bin", "*.dll")):
-        if re.match(r"(avcodec|avutil|swresample)-\d+\.dll$", os.path.basename(dll)): shutil.copyfile(dll, os.path.join(out, "runtime", "bin", os.path.basename(dll)))
+        if re.match(r"(avcodec|avutil|swresample)-\d+\.dll$", os.path.basename(dll)): shutil.copyfile(dll, os.path.join(files, "runtime", "bin", os.path.basename(dll)))
 
     print("the tools", flush=True)
-    os.makedirs(os.path.join(out, "tools"))
-    for f in ("make_game.py", "build_game.py", "prepare.py", "PCSA00029.toml"): shutil.copyfile(os.path.join(ROOT, "tools", f), os.path.join(out, "tools", f))
-    for d in ("decrypt", "recompiler"): copytree(os.path.join(ROOT, "tools", d), os.path.join(out, "tools", d))
+    os.makedirs(os.path.join(files, "tools"))
+    for f in ("make_game.py", "build_game.py", "prepare.py", "PCSA00029.toml"): shutil.copyfile(os.path.join(ROOT, "tools", f), os.path.join(files, "tools", f))
+    for d in ("decrypt", "recompiler"): copytree(os.path.join(ROOT, "tools", d), os.path.join(files, "tools", d))
 
     print("Python", flush=True)
-    py = os.path.join(out, "python")
+    py = os.path.join(files, "python")
     unzip(fetch(*PYTHON, cache), py)
     for url, sha in WHEELS: unzip(fetch(url, sha, cache), os.path.join(py, "Lib", "site-packages"))
     # the embedded Python reads its search path from this file only (PYTHONPATH is ignored): the packages and the tools
@@ -184,10 +188,11 @@ def main():
     with open(pth, "w", newline="\r\n") as f: f.write(f"{zipname}\n.\nLib\\site-packages\n..\\tools\\decrypt\n..\\tools\\recompiler\nimport site\n")
 
     print("the compiler", flush=True)
-    copytree(toolchain, os.path.join(out, "toolchain", "llvm-mingw"), TOOLCHAIN_DROP)
+    copytree(toolchain, os.path.join(files, "toolchain", "llvm-mingw"), TOOLCHAIN_DROP)
 
     print("licences and documents", flush=True)
-    lic = os.path.join(out, "licenses"); os.makedirs(lic)
+    copytree(os.path.join(ROOT, "docs"), os.path.join(out, "docs"))
+    lic = os.path.join(out, "docs", "licenses"); os.makedirs(lic)
     # only the notices the licences ask for (THIRD_PARTY.md): zlib, SDL, stb and CC0 ask for none
     mingw = os.path.join(toolchain, "x86_64-w64-mingw32", "share", "mingw32")
     for src, name in ((os.path.join(ROOT, "LICENSE"), "abyssport-GPL-2.0.txt"), (os.path.join(build, "_deps", "ffmpeg-src", "LICENSE.txt"), "FFmpeg.txt"),
@@ -204,16 +209,17 @@ def main():
     with open(os.path.join(lic, "vgmstream-ISC.txt"), "w", encoding="utf-8", newline="\n") as f: f.write(hevag[:hevag.index("*/") + 2] + "\n")
     for whl in ("capstone", "pycryptodome"):
         for f in glob.glob(os.path.join(glob.escape(py), "Lib", "site-packages", whl + "-*.dist-info", "*LICEN*")): shutil.copyfile(f, os.path.join(lic, f"{whl}-{os.path.basename(f)}.txt"))
-    for f in ("README.md", "THIRD_PARTY.md", "CHANGELOG.md"): shutil.copyfile(os.path.join(ROOT, f), os.path.join(out, f))   # (THIRD_PARTY.md: the licence notices, required)
-    copytree(os.path.join(ROOT, "docs"), os.path.join(out, "docs"))
+    for f in ("README.md", "THIRD_PARTY.md", "CHANGELOG.md"): shutil.copyfile(os.path.join(ROOT, f), os.path.join(out, "docs", f))   # (THIRD_PARTY.md: the licence notices, required)
+    with open(os.path.join(ROOT, "tools", "package_readme.txt"), encoding="utf-8") as f: readme = f.read().replace("<version>", version)
+    with open(os.path.join(out, "README.txt"), "w", encoding="utf-8", newline="\r\n") as f: f.write(readme)
 
     # the GPL's source offer, kept simple: this version's source travels with its programs
     print("the source", flush=True)
     if subprocess.run(["git", "-C", ROOT, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip():
         print("  warning: uncommitted changes: the source archive is HEAD's, not what was built")
-    os.makedirs(os.path.join(out, "source"))
+    os.makedirs(os.path.join(out, "docs", "source"))
     if subprocess.run(["git", "-C", ROOT, "archive", "--format=zip", f"--prefix=abyssport-{version}/", "-o",
-                       os.path.join(out, "source", f"abyssport-{version}-source.zip"), "HEAD"]).returncode: die("git archive failed")
+                       os.path.join(out, "docs", "source", f"abyssport-{version}-source.zip"), "HEAD"]).returncode: die("git archive failed")
 
     print("zipping", flush=True)
     archive = shutil.make_archive(out + "-windows-x64", "zip", dist, os.path.basename(out))   # system and CPU in the name: launchers pick the file by them

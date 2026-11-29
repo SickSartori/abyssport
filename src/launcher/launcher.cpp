@@ -38,6 +38,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>   // (SHGetKnownFolderPath: Documents, find_data_directory)
 
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlgpu3.h"
@@ -976,8 +977,20 @@ private:
     std::string chosen_copy_, chosen_pup_;   // UTF-8
     bool prepare_auto_ = false;              // ABYSS_LAUNCHER_PREPARE: started by a script, which waits for the end
     std::string game_version_;
-    // the logs, in the game's folder (recomplauncher.json's "logs" too); a crash's report made at this opening or return
-    fs::path logs_directory() const { return game_directory_ / "logs"; }
+    // The player's files, saves and logs, as mc3port keeps them: Documents\abyssport, or the launcher's own folder when
+    // portable.txt is there (a USB stick); ABYSS_DATA_DIR another. Updates and uninstalling never touch them, and they are
+    // found without going down the game's library (recomplauncher.json's "saves" and "logs" say the same). Empty: the
+    // game's menu started without the launcher (play.cmd), which keeps the old places in the game's folder.
+    // What the launcher reads and runs (its letters and pictures, the shader recipes, Python, the compiler, the runtime):
+    // the release's files/ folder, which keeps them out of the way of the player's; the build tree has them beside it.
+    fs::path files_directory() const { std::error_code e; return fs::is_directory(exe_directory_ / "files", e) ? exe_directory_ / "files" : exe_directory_; }
+    fs::path data_directory_;
+    void find_data_directory();
+    void remove_old_layout();
+    fs::path logs_directory() const { return data_directory_.empty() ? game_directory_ / "logs" : data_directory_ / "logs"; }
+    fs::path saves_directory() const { return data_directory_.empty() ? game_directory_ / "fs" / "savedata0" : data_directory_ / "saves"; }
+    std::string saves_note_;  // what copy_old_saves did, for the head of the log
+    bool copy_old_saves();
     bool crash_ready_ = false;
     std::string crash_summary_;
     void check_crash() { if (game_ready_) crash_ready_ = crash_report::make(logs_directory(), crash_summary_) || crash_ready_; }
@@ -1033,6 +1046,8 @@ bool Launcher::start() {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return false;
     const char* base = SDL_GetBasePath();
     exe_directory_ = base ? fs::path(base) : fs::current_path();
+    find_data_directory();
+    remove_old_layout();
 
     // The settings: the game's own file (in the folder it runs from) under the shared one, as the runtime reads them.
     find_game();
@@ -1121,7 +1136,7 @@ void Launcher::stop() {
 void Launcher::load_fonts() {
     ImGuiIO& io = ImGui::GetIO();
     const auto add = [&](const char* file, bool symbols) -> ImFont* {
-        const std::string path = (exe_directory_ / "fonts" / file).string();
+        const std::string path = (files_directory() / "fonts" / file).string();
         ImFont* font = fs::exists(path) ? io.Fonts->AddFontFromFileTTF(path.c_str(), 20.0f) : nullptr;
         if (!font) return io.Fonts->AddFontDefault();
         if (symbols && fs::exists("C:\\Windows\\Fonts\\seguisym.ttf")) {  // arrows and other signs Barlow lacks
@@ -1186,22 +1201,22 @@ unsigned char* load_rgba(const fs::path& file, int* w, int* h) {
 void Launcher::load_art() {
     int w = 0, h = 0;
     if (!emblem_) {
-        if (unsigned char* emblem = load_rgba(exe_directory_ / "art" / "emblem.png", &w, &h)) {
+        if (unsigned char* emblem = load_rgba(files_directory() / "art" / "emblem.png", &w, &h)) {
             emblem_ = make_texture(emblem, w, h);
             stbi_image_free(emblem);
         }
-        if (unsigned char* art = load_rgba(exe_directory_ / "art" / "pad.png", &w, &h)) {
+        if (unsigned char* art = load_rgba(files_directory() / "art" / "pad.png", &w, &h)) {
             pad_art_ = make_texture(art, w, h);
             stbi_image_free(art);
         }
-        if (unsigned char* art = load_rgba(exe_directory_ / "art" / "pad_bumpers.png", &w, &h)) {
+        if (unsigned char* art = load_rgba(files_directory() / "art" / "pad_bumpers.png", &w, &h)) {
             pad_bumpers_ = make_texture(art, w, h);
             stbi_image_free(art);
         }
     }
     const auto own_background = [&] {
         static const char* const kOwn[] = {"bg_temple.jpg", "bg_chasm.jpg", "bg_cave.jpg", "bg_ruins.jpg"};
-        if (unsigned char* picture = load_rgba(exe_directory_ / "art" / kOwn[std::rand() % 4], &w, &h)) {
+        if (unsigned char* picture = load_rgba(files_directory() / "art" / kOwn[std::rand() % 4], &w, &h)) {
             background_ = make_texture(picture, w, h);
             background_width_ = w;
             background_height_ = h;
@@ -1266,6 +1281,81 @@ void repair_app0_link(const fs::path& recomp) {
     if (!linked) RemoveDirectoryW(link.c_str());  // (an empty folder there would hide the reason from the next start)
 }
 
+// The player's files (data_directory_): ABYSS_DATA_DIR; the launcher's folder with portable.txt in it; Documents\abyssport;
+// else the launcher's folder. The game's menu takes the launcher's word for it (ABYSS_DATA_DIR, start_game).
+void Launcher::find_data_directory() {
+    if (const wchar_t* dir = _wgetenv(L"ABYSS_DATA_DIR"); dir && *dir) {
+        data_directory_ = dir;
+        return;
+    }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    std::error_code error;
+    if (fs::exists(exe_directory_ / "portable.txt", error)) {
+        data_directory_ = exe_directory_;
+        return;
+    }
+    PWSTR documents = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)) && documents) {
+        const fs::path folder = fs::path(documents) / "abyssport";
+        CoTaskMemFree(documents);
+        fs::create_directories(folder, error);
+        if (!error) {
+            data_directory_ = folder;
+            return;
+        }
+    }
+    data_directory_ = exe_directory_;
+#endif
+}
+
+// A zip of 0.1.3 or later extracted over 0.1.2 or before: the old copies of what is now in files\ and docs\ (python,
+// the compiler, the runtime, the tools, the pictures, the licences, the source: about 5,700 files nothing reads any more)
+// go, by these names only, and only once the new ones are there. The installer does the same ([InstallDelete]);
+// RecompLauncher removes a release's old files itself. Never game\, where the game and 0.1.2's saves are.
+void Launcher::remove_old_layout() {
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    std::error_code error;
+    if (!fs::exists(exe_directory_ / "files" / "python" / "python.exe", error) || !fs::exists(exe_directory_ / "docs" / "CHANGELOG.md", error)) return;
+    for (const char* name : {"python", "toolchain", "runtime", "tools", "art", "fonts", "licenses", "source"}) {
+        if (fs::is_directory(exe_directory_ / name, error)) fs::remove_all(exe_directory_ / name, error);
+    }
+    for (const char* name : {"shaders.txt", "README.md", "CHANGELOG.md", "THIRD_PARTY.md"}) fs::remove(exe_directory_ / name, error);
+#endif
+}
+
+// Saves from 0.1.2 and before, in the game's own folder (<recomp>/fs/savedata0): copied to the player's folder the first
+// time, when it has none, and compared file by file before the copy is used; the old ones stay where they were (nothing is
+// lost if anything goes wrong). Into a folder under another name first, so a copy cut short never looks like the saves.
+bool Launcher::copy_old_saves() {
+    saves_note_.clear();
+    if (data_directory_.empty() || !game_ready_) return true;
+    std::error_code error;
+    const fs::path old = game_directory_ / "fs" / "savedata0", saves = saves_directory();
+    if (fs::exists(saves, error) || !fs::is_directory(old, error) || fs::is_empty(old, error)) return true;
+    fs::path partial = saves;
+    partial += ".copying";
+    fs::remove_all(partial, error);
+    fs::create_directories(saves.parent_path(), error);   // (the player's folder, on its first use)
+    error.clear();
+    fs::copy(old, partial, fs::copy_options::recursive, error);
+    bool same = !error;
+    for (fs::recursive_directory_iterator it(old, error), end; same && !error && it != end; it.increment(error)) {
+        if (!it->is_regular_file(error)) continue;
+        const fs::path copy = partial / fs::relative(it->path(), old, error);
+        std::ifstream a(it->path(), std::ios::binary), b(copy, std::ios::binary);
+        same = a && b && std::equal(std::istreambuf_iterator<char>(a), std::istreambuf_iterator<char>(), std::istreambuf_iterator<char>(b));
+    }
+    if (same && !error) fs::rename(partial, saves, error);
+    if (!same || error) {
+        std::error_code ignored;
+        fs::remove_all(partial, ignored);
+        saves_note_ = "saves: the copy of " + old.string() + " to " + saves.string() + " failed or did not match: this run uses the old folder\n";
+        return false;
+    }
+    saves_note_ = "saves: copied from " + old.string() + " to " + saves.string() + " (the old ones stay there)\n";
+    return true;
+}
+
 // Where the game is: ABYSS_GAME_DIR, the build tree's game/library (the launcher runs from build/<preset>), or the
 // player's library in %LOCALAPPDATA%/abyssport. Ready: its memory image is there, made by tools/make_game.py.
 void Launcher::find_game() {
@@ -1319,8 +1409,8 @@ void Launcher::find_game() {
     program_ = exe_directory_ / "abyss.exe";
     if (!fs::exists(program_, error) && game_ready_) program_ = game_directory_.parent_path().parent_path().parent_path().parent_path() / "abyss.exe";
     program_ready_ = fs::exists(program_, error);
-    tools_ready_ = fs::exists(exe_directory_ / "python" / "python.exe", error) && fs::exists(exe_directory_ / "tools" / "make_game.py", error) &&
-                   fs::exists(exe_directory_ / "runtime" / "lib" / "libabyssrt.a", error);
+    tools_ready_ = fs::exists(files_directory() / "python" / "python.exe", error) && fs::exists(files_directory() / "tools" / "make_game.py", error) &&
+                   fs::exists(files_directory() / "runtime" / "lib" / "libabyssrt.a", error);
 }
 
 // --- the first run: the game made from the player's copy ---
@@ -1361,7 +1451,7 @@ bool Launcher::run_tool(const std::wstring& command, bool making) {
     if (!started) {
         CloseHandle(read);
         std::lock_guard<std::mutex> hold(setup_lock_);
-        setup_error_ = "Python did not start: " + (exe_directory_ / "python" / "python.exe").string();
+        setup_error_ = "Python did not start: " + (files_directory() / "python" / "python.exe").string();
         return false;
     }
     AssignProcessToJobObject(setup_job_, process.hProcess);
@@ -1470,15 +1560,15 @@ void Launcher::start_setup() {
 
     auto quote = [](const fs::path& p) { return L"\"" + p.wstring() + L"\""; };
     auto utf8_path = [](const std::string& s) { return fs::u8path(s); };
-    const fs::path python = exe_directory_ / "python" / "python.exe";
+    const fs::path python = files_directory() / "python" / "python.exe";
     std::vector<std::pair<std::wstring, bool>> commands;
     if (remake) {
-        commands.push_back({quote(python) + L" -u " + quote(exe_directory_ / "tools" / "make_game.py") + L" " + quote(utf8_path(chosen_copy_)) + L" " +
+        commands.push_back({quote(python) + L" -u " + quote(files_directory() / "tools" / "make_game.py") + L" " + quote(utf8_path(chosen_copy_)) + L" " +
                                 quote(utf8_path(chosen_pup_)) + L" --library " + quote(library), true});
     }
     const fs::path program = recomp.parent_path().parent_path().parent_path().parent_path() / "abyss.exe";
-    commands.push_back({quote(python) + L" -u " + quote(exe_directory_ / "tools" / "build_game.py") + L" " + quote(recomp) + L" " +
-                            quote(exe_directory_ / "runtime") + L" " + quote(exe_directory_ / "toolchain" / "llvm-mingw") + L" " + quote(program), false});
+    commands.push_back({quote(python) + L" -u " + quote(files_directory() / "tools" / "build_game.py") + L" " + quote(recomp) + L" " +
+                            quote(files_directory() / "runtime") + L" " + quote(files_directory() / "toolchain" / "llvm-mingw") + L" " + quote(program), false});
     SetEnvironmentVariableW(L"PYTHONIOENCODING", L"utf-8");
     SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
 
@@ -1612,14 +1702,19 @@ void Launcher::start_game() {
     SetEnvironmentVariableA("RECOMP_LANGUAGE", game_languages_.empty() ? nullptr : game_language(game_languages_).console);
     SetEnvironmentVariableA("RECOMP_LOG", "0");
     SetEnvironmentVariableA("ABYSS_LAUNCHER", "1");  // the in-game menu's Quit reads "Back to the launcher"
-    SetEnvironmentVariableW(L"ABYSS_LAUNCHER_DIR", exe_directory_.c_str());  // where the menu finds its letters and pictures
+    SetEnvironmentVariableW(L"ABYSS_LAUNCHER_DIR", files_directory().c_str());  // where the menu finds its letters and pictures
     std::error_code error;
-    for (const fs::path& recipes : {exe_directory_ / "shaders.txt", exe_directory_ / ".." / ".." / "res" / "shaders.txt"}) {
+    for (const fs::path& recipes : {files_directory() / "shaders.txt", exe_directory_ / ".." / ".." / "res" / "shaders.txt"}) {
         if (fs::exists(recipes, error)) {
             SetEnvironmentVariableA("RECOMP_SHADER_RECIPES_SHIPPED", fs::weakly_canonical(recipes, error).string().c_str());
             break;
         }
     }
+    // The player's folder (find_data_directory): the saves there (apputil.c RECOMP_SAVEDATA), copied from the game's folder
+    // the first time; the game's menu opens the same folder (ABYSS_DATA_DIR).
+    const bool saves_copied = copy_old_saves();
+    SetEnvironmentVariableW(L"ABYSS_DATA_DIR", data_directory_.empty() ? nullptr : data_directory_.c_str());
+    SetEnvironmentVariableW(L"RECOMP_SAVEDATA", data_directory_.empty() || !saves_copied ? nullptr : saves_directory().c_str());
     // What the game prints goes to logs/abyss.log, for a bug report; the run before stays as abyss-previous.log (a run
     // started again after a freeze), and a crash's dump goes beside them (src/platform/platform_win32.c).
     const fs::path logs = logs_directory();
@@ -1631,6 +1726,12 @@ void Launcher::start_game() {
     SetEnvironmentVariableW(L"ABYSS_CRASH_DUMP", (logs / "abyss-crash.dmp").c_str());
     SECURITY_ATTRIBUTES inherit = {sizeof(inherit), nullptr, TRUE};
     HANDLE log = CreateFileW((logs / "abyss.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log != INVALID_HANDLE_VALUE) {   // the log's first lines: where the player's files are, and what happened to old saves
+        const auto folder = data_directory_.u8string();
+        const std::string head = "abyssport " ABYSS_VERSION ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + saves_note_;
+        DWORD written = 0;
+        WriteFile(log, head.data(), static_cast<DWORD>(head.size()), &written, nullptr);
+    }
     std::wstring command = L"\"" + program_.wstring() + L"\" game.img 81009ffc 100000000000";
     STARTUPINFOW startup = {};
     startup.cb = sizeof(startup);
@@ -2825,7 +2926,7 @@ void Launcher::page_about() {
         text(body_, px(17), ImVec2(origin_.x, origin_.y + cursor_ + px(7)), kDim, t.folder);
         if (small_button(t.open_saves, ImVec2(origin_.x + px(150), origin_.y + cursor_), "##saves")) {
             std::error_code error;
-            const fs::path saves = game_directory_ / "fs" / "savedata0";
+            const fs::path saves = saves_directory();
             fs::create_directories(saves, error);
             ShellExecuteA(nullptr, "open", saves.string().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
@@ -3365,6 +3466,7 @@ void Launcher::init_in_game(SDL_GPUDevice* device, void (*apply)(const char* key
         exe_directory_ = base ? fs::path(base) : fs::current_path();
     }
     game_directory_ = fs::current_path();  // the game runs in its own folder
+    find_data_directory();                 // (the launcher's ABYSS_DATA_DIR; none: the game's folder, as before)
     game_ready_ = program_ready_ = true;
     load_fonts();
     load_art();
