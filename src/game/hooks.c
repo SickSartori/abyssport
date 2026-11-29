@@ -54,6 +54,17 @@ void recomp_hook_uc_shake(Cpu *c) {
  * the templates the minigame has active are compared, so a looser bar accepts the shape it asks for.
  * uc_shape_threshold: after the movt of 0.8 (r1); uc_shape_score: after the score's vsub (s0), logged with
  * RECOMP_UC_SWIPE_TRACE=1. */
+/* The game's debug menu (issue 2): the scripts show it when the Lua function IsFinalRelease (1.00: fn_81113e14,
+ * registered by name at 0x81116376) says no. Its last instruction, 0x81113e96 movs r0, #1, returns one value to Lua
+ * (a boolean it has pushed); 0 returns none, nil, which the scripts take as false: the same change as the published
+ * patch for 1.03 (illusion's "Enable Debug Menu", 0x8110a2c8 there, found by the same name). Off unless the setting
+ * "debug_menu" is 1 (the launcher's switch; RECOMP_DEBUG_MENU wins). Read once: a running game doesn't change it. */
+void recomp_ihook_uc_debug_menu(Cpu *c, int reg) {
+	static int on = -1;
+	if (on < 0) { const char *e = getenv("RECOMP_DEBUG_MENU"); on = e && *e ? *e != '0' : settings_int("debug_menu", 0) != 0;
+	              if (on) fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); }
+	if (on && reg == 0) c->r[0] = 0;
+}
 static int uc_cursor_stroke(void) { extern int window_last_touch_key(int port); int k = window_last_touch_key(0); return k == 1 || k == 2; }
 void recomp_ihook_uc_shape_threshold(Cpu *c, int reg) {
 	if (reg < 0 || reg > 14 || c->r[reg] != 0x3f4ccccdu || !uc_cursor_stroke()) return;
