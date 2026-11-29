@@ -1070,6 +1070,11 @@ private:
 // --- start-up ---
 
 bool Launcher::start() {
+    // A controller's input even when Windows hasn't given the window the focus: SDL drops it otherwise, and a launcher
+    // opened by another program (RecompLauncher, the installer's last page, a shortcut while something else had the
+    // focus) often starts without it -- then only a click made the pad work. (Not verified as the cause of the reports:
+    // the likely one.) The window is also raised once it is shown.
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return false;
     const char* base = SDL_GetBasePath();
     exe_directory_ = base ? fs::path(base) : fs::current_path();
@@ -1096,6 +1101,7 @@ bool Launcher::start() {
     const bool shot = std::getenv("ABYSS_LAUNCHER_SHOT") != nullptr;
     window_ = SDL_CreateWindow("abyssport", shot ? 1600 : width, shot ? 900 : height, SDL_WINDOW_RESIZABLE | (shot ? SDL_WINDOW_HIDDEN : 0));
     if (!window_) return false;
+    if (!shot) SDL_RaiseWindow(window_);   // (Windows may still refuse the focus to a program another one started)
     device_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
     if (!device_ || !SDL_ClaimWindowForGPUDevice(device_, window_)) return false;
     SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
