@@ -49,6 +49,7 @@ void host_path_fold(char *buf, size_t root_len) {
 		*end = save; q = end + 1; while (*q == '/') q++;
 	}
 }
+size_t host_path_savedata(char *buf, size_t n, size_t root_len);
 static const char *host_path_s(const char *p, char *buf, size_t n) {
 	const char *root = getenv("RECOMP_FS") ? getenv("RECOMP_FS") : "fs";
 	if (*p != '/' && !strchr(p, ':')) { snprintf(buf, n, "%s/app0/%s", root, p); return buf; }
@@ -59,8 +60,19 @@ static const char *host_path_s(const char *p, char *buf, size_t n) {
 		snprintf(buf, n, "%s/%.*s/%s", root, (int)(colon - p), p, rest);
 	} else snprintf(buf, n, "%s/%s", root, p);
 	for (char *q = buf + strlen(root); *q; q++) if (*q == '\\') *q = '/';   /* a separator on the console (exFAT forbids it in names): Uncharted saves "slot_000/saves\checkpoint.bin" */
-	host_path_fold(buf, strlen(root));
+	host_path_fold(buf, host_path_savedata(buf, n, strlen(root)));
 	return buf;
+}
+/* <fs>/savedata0[/rest] made <the saves' folder>[/rest] (apputil.c recomp_savedata_dir: RECOMP_SAVEDATA, else that same
+ * folder); the length of the part not to fold, the folder's own */
+size_t host_path_savedata(char *buf, size_t n, size_t root_len) {
+	const char *tail = buf + root_len;
+	if (strncmp(tail, "/savedata0", 10) || (tail[10] && tail[10] != '/')) return root_len;
+	extern const char *recomp_savedata_dir(void);
+	const char *dir = recomp_savedata_dir();
+	char rest[1024]; snprintf(rest, sizeof rest, "%s", tail + 10);
+	snprintf(buf, n, "%s%s", dir, rest);
+	return strlen(dir);
 }
 static const char *host_path(uint32_t gp, char *buf, size_t n) { return host_path_s((char *)G(gp), buf, n); }
 #define SCE_ENOENT 0x80010002u
