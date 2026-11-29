@@ -51,6 +51,27 @@ yet. See [Known issues](#known-issues).
 The game's language, text and voices, is in the launcher's Settings, Game: the US copy has English, French and
 Spanish; the European one English (UK), French, German, Italian and Dutch. Automatic follows Windows' language.
 
+### Where your files are
+
+Your saves (`saves`) and the logs (`logs`) are in **`Documents\abyssport`**; the launcher's About page opens both.
+Updates and uninstalling never touch them. To keep them next to `abyssport.exe` instead (a USB stick, say), create an
+empty file named `portable.txt` there before you play. Up to 0.1.2 the saves were inside the game's folder
+(`game\library\decrypted\PCSA00029\recomp\fs\savedata0`): the first start of 0.1.3 copies them to
+`Documents\abyssport\saves`, checks the copy and leaves the old ones where they were.
+
+Next to `abyssport.exe` are only `README.txt`, `docs` (this guide, the changelog, the controls, the licences),
+`files` (what the launcher uses: Python, the compiler, the runtime) and `game` (the game made from your copy).
+
+### Updating
+
+The game already made and your saves are kept; the launcher only compiles the game again, a few minutes.
+
+- **Installer**: run the new one over the old version. It removes the old version's files this one no longer uses.
+- **Zip**: extract the new version into the same folder, replacing the files. The folders up to 0.1.2 kept beside
+  `abyssport.exe` (`python`, `toolchain`, `runtime`, `tools`, `art`, `fonts`, `licenses`, `source`) are removed by
+  the launcher at its next start. Never delete `game`.
+- **RecompLauncher**: it updates abyssport and removes the old files by itself.
+
 ## Screenshots
 
 ![The prologue, as the game draws it at the console's resolution](docs/screenshots/prologue.jpg)
@@ -149,8 +170,8 @@ the next start, which "Back to the launcher" makes one click away.
   archive still packed, or the folder that holds the game's) or has no licence.
 - **The game closes at once after its folder was moved**: from 0.1.3 the launcher finds the game's files again by
   itself; with 0.1.2, choose your copy and firmware again and press Prepare.
-- **The game crashes or stops**: what it prints goes to `abyss.log`, in the `logs` folder beside the game's files
-  (`game\library\decrypted\PCSA00029\recomp\logs`); the run before stays as `abyss-previous.log`. The launcher's
+- **The game crashes or stops**: what it prints goes to `abyss.log`, in `Documents\abyssport\logs` (with 0.1.2 and
+  before: `game\library\decrypted\PCSA00029\recomp\logs`); the run before stays as `abyss-previous.log`. The launcher's
   About page opens the folder (Logs, Open the folder). Attach the log to a bug report, and press F5 just before the
   problem if you can: it writes a marker in the log. After a crash the launcher makes `abyss-crash-report.zip` (the
   log and a dump of the crash) and offers **Report the crash**: it opens a new GitHub issue with the crash filled in,

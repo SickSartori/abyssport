@@ -2,6 +2,19 @@
 
 ## 0.1.3
 
+### Changed
+
+- **Your saves and logs are in `Documents\abyssport`**, as mc3port's: `saves` and `logs`, opened from the launcher's
+  About page, and kept by updates and uninstalling. They were deep inside the game's folder, where RecompLauncher's
+  reports could not find the log (it looks a few folders down at most). The first start copies 0.1.2's saves there,
+  compares the copy file by file and leaves the old ones in place; if the copy fails the game keeps using them. A
+  `portable.txt` next to `abyssport.exe` keeps saves and logs there instead. The first lines of `abyss.log` say where
+  they are.
+- **A tidier folder**: next to `abyssport.exe` are only `README.txt` (new: start, files, updating), `recomplauncher.json`,
+  `docs` (the guide, the changelog, the controls, the licences and the source) and `files` (Python, the compiler, the
+  runtime and the launcher's pictures). The installer removes the old folders on update; with the zip extracted over
+  an old version the launcher does at its next start. RecompLauncher's setup step runs from `files`.
+
 ### Fixed
 
 - **The game after its folder was moved or renamed**: Play was offered, the game showed its window for a moment and
