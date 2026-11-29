@@ -989,6 +989,22 @@ private:
     void remove_old_layout();
     fs::path logs_directory() const { return data_directory_.empty() ? game_directory_ / "logs" : data_directory_ / "logs"; }
     fs::path saves_directory() const { return data_directory_.empty() ? game_directory_ / "fs" / "savedata0" : data_directory_ / "saves"; }
+    static bool has_files(const fs::path& folder) {   // a file anywhere in it: an empty folder (opened by About, made by hand) holds no saves
+        std::error_code e;
+        for (fs::recursive_directory_iterator it(folder, e), end; !e && it != end; it.increment(e)) if (it->is_regular_file(e)) return true;
+        return false;
+    }
+    // The folder the game reads its saves from: in the game's menu what the launcher told it (RECOMP_SAVEDATA; none, after
+    // a copy that failed: the old one); in the launcher the new one, unless it is still empty and the old one is not.
+    fs::path saves_in_use() const {
+#ifdef ABYSS_LAUNCHER_IN_GAME
+        if (const wchar_t* dir = _wgetenv(L"RECOMP_SAVEDATA"); dir && *dir) return dir;
+        return game_directory_ / "fs" / "savedata0";
+#else
+        const fs::path old = game_directory_ / "fs" / "savedata0";
+        return has_files(saves_directory()) || !has_files(old) ? saves_directory() : old;
+#endif
+    }
     std::string saves_note_;  // what copy_old_saves did, for the head of the log
     bool copy_old_saves();
     bool crash_ready_ = false;
@@ -1331,7 +1347,9 @@ bool Launcher::copy_old_saves() {
     if (data_directory_.empty() || !game_ready_) return true;
     std::error_code error;
     const fs::path old = game_directory_ / "fs" / "savedata0", saves = saves_directory();
-    if (fs::exists(saves, error) || !fs::is_directory(old, error) || fs::is_empty(old, error)) return true;
+    if (has_files(saves) || !has_files(old)) return true;   // (done before, or nothing to copy)
+    // an empty new folder (About's button, or made by hand) is not the saves: it goes, so the copy can take its name
+    fs::remove_all(saves, error);
     fs::path partial = saves;
     partial += ".copying";
     fs::remove_all(partial, error);
@@ -2926,8 +2944,8 @@ void Launcher::page_about() {
         text(body_, px(17), ImVec2(origin_.x, origin_.y + cursor_ + px(7)), kDim, t.folder);
         if (small_button(t.open_saves, ImVec2(origin_.x + px(150), origin_.y + cursor_), "##saves")) {
             std::error_code error;
-            const fs::path saves = saves_directory();
-            fs::create_directories(saves, error);
+            const fs::path saves = saves_in_use();   // (never made here when empty: copy_old_saves would take it for the saves)
+            if (!fs::exists(saves, error)) fs::create_directories(saves, error);
             ShellExecuteA(nullptr, "open", saves.string().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
         cursor_ += px(48);
