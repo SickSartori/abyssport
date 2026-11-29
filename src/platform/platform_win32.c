@@ -140,6 +140,11 @@ void plat_sleep_ns(uint64_t ns) {
 	Sleep((DWORD)((ns + 999999) / 1000000));
 }
 
+/* Windows lets only the foreground process bring a window forward. The launcher waits hidden while the game plays; as the
+ * game closed, its SDL_RaiseWindow was refused and the launcher came back without the focus -- the arrow keys did nothing
+ * until a click (a player at the game's menu going back, 2026-11-29). The game, still in the foreground, hands the right
+ * on as it goes. */
+void plat_pass_foreground(void) { AllowSetForegroundWindow(ASFW_ANY); }
 void plat_random(void *buf, size_t n) {   /* the system's own generator (bcrypt.dll, loaded on first use: no import library needed) */
 	typedef LONG (WINAPI *GenRandom)(void *, PUCHAR, ULONG, ULONG);
 	static GenRandom gen; HMODULE m;

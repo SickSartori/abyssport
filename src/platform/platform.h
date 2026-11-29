@@ -41,6 +41,7 @@ double plat_cpu_seconds(void);                           /* this process's CPU t
 uint64_t plat_now_us(void);                              /* a monotonic microsecond clock for intervals, the platform's cheapest (not one to
                                                           * compare with another module's clock: macOS counts uptime, without sleep) */
 void plat_random(void *buf, size_t n);                   /* n unpredictable bytes (an install's own ids: apputil.c's console id) */
+void plat_pass_foreground(void);                         /* as the game closes: the program it goes back to may take the foreground */
 void plat_sleep_ns(uint64_t ns);                         /* as precise as the platform allows (Windows: a high-resolution waitable timer, not Sleep's 1-16 ms) */
 
 #endif
