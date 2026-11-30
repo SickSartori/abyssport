@@ -49,7 +49,9 @@ yet. See [Known issues](#known-issues).
 4. Press **Play**. In the game, F1 opens the menu with every setting and control.
 
 The game's language, text and voices, is in the launcher's Settings, Game: the US copy has English, French and
-Spanish; the European one English (UK), French, German, Italian and Dutch. Automatic follows Windows' language.
+Spanish; the European PCSF00012 English (UK), French, German, Italian and Dutch; the European PCSF00001 English (UK),
+Spanish, Portuguese, Russian, Polish, Finnish, Swedish, Danish and Norwegian (its version 1.00: the update 1.03 is not
+supported). Automatic follows Windows' language.
 
 ### Where your files are
 

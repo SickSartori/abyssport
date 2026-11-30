@@ -9,6 +9,9 @@
   1.00 by the same name (the Lua function IsFinalRelease): asked for in issue 2. It needs the game's code made by
   0.1.3: with a game made before, the switch says to choose your copy again (Change copy) and press Prepare.
   RecompLauncher makes the game again by itself on this update.
+- **PCSF00001's languages** (issue 1): the other European release, whose 1.00 code is the same, plays in English (UK),
+  Spanish, Portuguese, Russian, Polish, Finnish, Swedish, Danish or Norwegian, chosen in Settings, Game or by Windows'
+  language; until now its own languages weren't offered and it played in English. Its update 1.03 is not supported.
 
 ### Changed
 
