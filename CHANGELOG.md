@@ -36,6 +36,8 @@
 - **The game after its folder was moved or renamed**: Play was offered, the game showed its window for a moment and
   closed, and it came back in English. The link the game reads its files through kept the folder's old path; the
   launcher now makes it again where the files are (issue 8).
+- **The in-game menu with a controller plugged in during play**: opened with Select+Start it only closed again; the pad
+  connected after the game started was unknown to it.
 - **Swipes with a controller**: when the game asks for a swipe (a fist fight's arrows, a climb's), a flick of the
   right stick that way now makes it, as the Controls page says; it only turned the camera. With the mouse captured,
   a drag with the left button does (issue 7). Not yet tried in a fight: the log says each time it opens.
