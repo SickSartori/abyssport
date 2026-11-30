@@ -745,6 +745,10 @@ struct GameLanguage { const char *code, *name, *console; };
 const GameLanguage kGameLanguages[] = {
     {"en", "English (US)", "1"}, {"en-gb", "English (UK)", "18"}, {"fr", "Franç" "ais", "2"}, {"de", "Deutsch", "4"},
     {"it", "Italiano", "5"}, {"nl", "Nederlands", "6"}, {"es", "Españ" "ol", "3"},
+    // PCSF00001, the other European release (issue 1): its strings files add these (the console's codes: 7 Portuguese,
+    // 8 Russian, 12 Finnish, 13 Swedish, 14 Danish, 15 Norwegian, 16 Polish)
+    {"pt", "Português", "7"}, {"ru", "Русский", "8"}, {"pl", "Polski", "16"}, {"fi", "Suomi", "12"}, {"sv", "Svenska", "13"},
+    {"da", "Dansk", "14"}, {"no", "Norsk", "15"},
 };
 
 // The one played from a copy's (codes): the setting when the copy has it, else Windows' language when it has that,
@@ -760,6 +764,13 @@ const GameLanguage& game_language(const std::vector<std::string>& codes) {
         case LANG_GERMAN: wanted = "de"; break;
         case LANG_DUTCH: wanted = "nl"; break;
         case LANG_SPANISH: wanted = "es"; break;
+        case LANG_PORTUGUESE: wanted = "pt"; break;
+        case LANG_RUSSIAN: wanted = "ru"; break;
+        case LANG_POLISH: wanted = "pl"; break;
+        case LANG_FINNISH: wanted = "fi"; break;
+        case LANG_SWEDISH: wanted = "sv"; break;
+        case LANG_DANISH: wanted = "da"; break;
+        case LANG_NORWEGIAN: wanted = "no"; break;
         default: wanted = SUBLANGID(windows) == SUBLANG_ENGLISH_US ? "en" : "en-gb";
         }
         if (!has(wanted)) wanted = has("en") ? "en" : "en-gb";
@@ -1176,6 +1187,7 @@ void Launcher::load_fonts() {
             ImFontConfig merge;
             merge.MergeMode = true;
             io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisym.ttf", 20.0f, &merge);
+            if (fs::exists("C:\\Windows\\Fonts\\segoeui.ttf")) io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 20.0f, &merge);  // Cyrillic (Русский), which Barlow lacks
         }
         return font;
     };
@@ -1423,7 +1435,7 @@ void Launcher::find_game() {
         {   // which release the copy is (its library is under PCSA00029 either way: the same code): its param.sfo's TITLE_ID
             std::ifstream sfo(game_directory_ / "fs" / "app0" / "sce_sys" / "param.sfo", std::ios::binary);
             const std::string bytes((std::istreambuf_iterator<char>(sfo)), std::istreambuf_iterator<char>());
-            title_id_ = bytes.find("PCSF00012") != std::string::npos ? "PCSF00012" : "PCSA00029";
+            title_id_ = bytes.find("PCSF00012") != std::string::npos ? "PCSF00012" : bytes.find("PCSF00001") != std::string::npos ? "PCSF00001" : "PCSA00029";
         }
         if (FILE* file = _wfopen((game_directory_ / "fs" / "app0" / "gamedata.bin").c_str(), L"rb")) {
             unsigned char head[16] = {};
