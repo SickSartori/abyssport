@@ -1133,6 +1133,10 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_START) pad_start = 1;
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_START) { pad_start = 0; pad_combo_latch = 0; }
 			if (pad_back && pad_start && !pad_combo_latch) { pad_combo_latch = 1; fprintf(stderr, "    menu: Select+Start\n"); overlay_toggle(); if (overlay_is_open()) { buttons = 0; touch_down = 0; gamepad_touch_release(); } }
+			/* a pad plugged in or out: the menu's ImGui keeps its own list of pads and learns of a change only from these
+			 * events, which reached it only while it was open -- a pad connected during play then did nothing in the menu
+			 * (2026-11-30, the user's session: the pad joined at frame 2590, the menu opened with Select+Start ignored it) */
+			if ((e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) && !overlay_is_open() && !overlay_dialog_active()) overlay_process_event(&e);
 			/* exclusive while open: the menu gets every key/mouse/gamepad event instead of the game
 			 * (which is paused anyway -- display.c) */
 			if (overlay_is_open()) { overlay_process_event(&e); continue; }

@@ -1339,6 +1339,17 @@ void recomp_ihook_uc_look_velocity(Cpu *c, int reg) {
 	float vx = uc_mx * k, vy = uc_my * k; uint32_t bx, by; memcpy(&bx, &vx, 4); memcpy(&by, &vy, 4);
 	uint32_t cam = c->r[0];
 	WR32(cam + 0x160, bx); WR32(cam + 0x164, by);
+	if (getenv("RECOMP_YAW_DIAG")) {   /* once a second: the mouse counts this camera got and how far it turned (yaw from its matrix's first row) */
+		static uint32_t last_cam; static float counts, yaw0; static int frames;
+		uint32_t a = RD32(cam + 0x40), b = RD32(cam + 0x48); float m00, m02; memcpy(&m00, &a, 4); memcpy(&m02, &b, 4);
+		const float yaw = atan2f(m02, m00);
+		if (cam != last_cam) { last_cam = cam; counts = 0; yaw0 = yaw; frames = 0; }
+		counts += uc_mx;
+		if (++frames >= 30 && counts != 0) {
+			float turn = (yaw - yaw0) * 57.29578f; if (turn > 180) turn -= 360; if (turn < -180) turn += 360;
+			fprintf(stderr, "uc aim diag: cam %#x vt %#x: %.0f counts turned %.2f deg (%.4f deg a count, sens %.2f)\n", cam, RD32(cam), counts, turn, turn / counts, window_mouse_sens());
+			counts = 0; yaw0 = yaw; frames = 0;
+		}
+	}
 	uc_mx = uc_my = 0; uc_age = 0;
-	if (getenv("RECOMP_YAW_DIAG")) { static int n; if (n++ % 20 == 0) fprintf(stderr, "uc_look_velocity: cam %#x v %.4f %.4f\n", cam, vx, vy); }
 }
