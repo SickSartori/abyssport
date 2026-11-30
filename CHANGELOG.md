@@ -43,6 +43,8 @@
   The game now presents with vsync (FIFO) on every card, as it already did where mailbox was missing;
   `RECOMP_PRESENT_MODE=mailbox` brings the old way back (issue 5). With vsync the window's loop no longer spins
   between frames: on some PCs it went round hundreds of times a second and took a CPU core for nothing.
+  With mailbox the wait for the next swapchain image no longer holds the renderer's lock, which on NVIDIA kept the
+  game's thread waiting most of the time (found by Mevlock in issue 5); vsync stays the default for now.
 - **The folder chosen as your copy** is looked at before Prepare starts work on it: a folder that is not the game
   (an archive still packed, the wrong folder) or an encrypted copy without its licence, `sce_sys/package/work.bin`,
   is said so at once, in the launcher's language. The game's folder one level inside the one chosen is taken by
