@@ -3,19 +3,24 @@
   "format": 1,
   "name": "abyssport",
   "repo": "SickSartori/abyssport",
-  "game": {
-    "kind": "folder",
-    "label": "Your copy of Uncharted: Golden Abyss, version 1.00: the PCSA00029 (USA) or PCSF00012 (Europe) folder copied off your PS Vita, with sce_sys/package/work.bin",
-    "check": { "file": "sce_sys/package/work.bin" },
-    "update": {
-      "into": "firmware",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your copy of Uncharted: Golden Abyss, version 1.00: the PCSA00029 (USA) or PCSF00012 (Europe) folder copied off your PS Vita, with sce_sys/package/work.bin",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "sce_sys/package/work.bin" }
+    },
+    {
+      "id": "firmware",
+      "role": "other",
       "label": "The PS Vita system update 3.74 (PSVUPDAT.PUP, from Sony's PS Vita system software page)",
-      "accepts": "file"
+      "formats": [{ "type": "file", "extensions": ["PUP", "pup"] }]
     }
-  },
+  ],
   "prepare": {
     "program": ["files/python/python.exe"],
-    "args": ["-u", "{install}/files/tools/prepare.py", "--install={install}", "--game={game}", "--firmware={install}/firmware"],
+    "args": ["-u", "{install}/files/tools/prepare.py", "--install={install}", "--game={input:game}", "--firmware={input:firmware}"],
     "label": "Making the game from your copy: decrypted, recompiled and compiled on this PC (about 15 minutes, once)",
     "keeps_copy": true,
     "done": ["{install}/game/abyss.exe", "{install}/game/library/decrypted/PCSA00029/recomp/game.img"]

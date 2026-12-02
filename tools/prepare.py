@@ -54,11 +54,14 @@ def main():
     program = os.path.join(install, "game", "abyss.exe")                  # where abyssport.exe finds it (find_game)
     making = bool(args.game)
     if making:
-        pup = args.firmware or ""
+        # Without --firmware: the folder where 0.1.2's manifest had RecompLauncher put it.
+        pup = args.firmware or os.path.join(install, "firmware")
         if os.path.isdir(pup):
             found = sorted(glob.glob(os.path.join(pup, "*.PUP")) + glob.glob(os.path.join(pup, "*.pup")))
             pup = found[0] if found else ""
         if not os.path.isfile(pup):
+            # RecompLauncher's Easy Setup marks the firmware's row with this reason and asks again (SETUP-INPUTS.md).
+            print("wrong-input firmware No PSVUPDAT.PUP there: choose the PS Vita system update 3.74 file.", flush=True)
             sys.exit("prepare: no firmware file (PSVUPDAT.PUP, the PS Vita system update 3.74)")
         steps = ["Decrypting the firmware", "Decrypting the game", "Checking version 1.00", "Analysing the code", "ARM code to C"]
 

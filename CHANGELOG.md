@@ -30,6 +30,9 @@
   runtime and the launcher's pictures). The installer removes the old folders on update; with the zip, copy what is
   inside its `abyssport-0.1.3` folder over the old folder (the one with `game`), and the launcher removes them at its
   next start. RecompLauncher's setup step runs from `files`.
+- **RecompLauncher asks for your copy and the system update as two named inputs**, the way its guide now writes them
+  (the old `game` field is deprecated). A missing system update file is shown on its own row, with the reason, to be
+  chosen again. Updating from 0.1.2 still finds the system update where RecompLauncher put it before.
 
 ### Fixed
 

@@ -22,3 +22,6 @@
 # The compiler (tools/get_toolchain.py)
 /toolchain/
 /dist/
+
+# Python bytecode
+__pycache__/
