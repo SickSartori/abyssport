@@ -158,12 +158,8 @@ def main():
     copytree(os.path.join(ROOT, "third_party", "fonts"), os.path.join(files, "fonts"))
     copytree(os.path.join(ROOT, "res", "launcher"), os.path.join(files, "art"))
     shutil.copyfile(os.path.join(ROOT, "res", "shaders.txt"), os.path.join(files, "shaders.txt"))
-    # RecompLauncher reads it beside the exe; its setup step (prepare) builds the game with this release's runtime, so its
-    # version is the release's: players who set up with an older one compile again
-    with open(os.path.join(ROOT, "recomplauncher.json"), encoding="utf-8") as f: manifest = f.read()
-    manifest, n = re.subn(r'("version":\s*")[^"]*(",?\s*\n\s*\},?\s*\n\s*"start")', lambda m: m.group(1) + version + m.group(2), manifest, count=1)
-    if n != 1: die("recomplauncher.json: no prepare.version just before start")
-    with open(os.path.join(out, "recomplauncher.json"), "w", encoding="utf-8") as f: f.write(manifest)
+    # RecompLauncher reads it beside the exe, and runs its setup step (prepare) again by itself on every new release
+    shutil.copyfile(os.path.join(ROOT, "recomplauncher.json"), os.path.join(out, "recomplauncher.json"))
 
     print("the runtime", flush=True)
     for d in ("lib", "include", "bin"): os.makedirs(os.path.join(files, "runtime", d))
