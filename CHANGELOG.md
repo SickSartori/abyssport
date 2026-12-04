@@ -12,6 +12,9 @@
 - **PCSF00001's languages** (issue 1): the other European release, whose 1.00 code is the same, plays in English (UK),
   Spanish, Portuguese, Russian, Polish, Finnish, Swedish, Danish or Norwegian, chosen in Settings, Game or by Windows'
   language; until now its own languages weren't offered and it played in English. Its update 1.03 is not supported.
+- **Skip the intro**, a switch in Settings, Game (off by default): the game starts at its title screen, without what
+  comes before it. It is the change the published patch for version 1.03 makes, done in 1.00. Like the
+  debug menu it needs the game's code made by 0.1.3.
 
 ### Changed
 
@@ -56,6 +59,10 @@
   (an archive still packed, the wrong folder) or an encrypted copy without its licence, `sce_sys/package/work.bin`,
   is said so at once, in the launcher's language. The game's folder one level inside the one chosen is taken by
   itself (issue 3).
+- **The swipe arrow's trail** (the machete in the bamboo, issue 6): only the yellow arrowhead showed, moving on its
+  own. The trail is many soft dots the game adds up in a mask, each reading what the ones before it left; on the GPU
+  they all read the mask as it was before the draw, so they didn't add up and the trail stayed below what shows. Such
+  dots are now drawn one at a time. Found and tried on NVIDIA with Vulkan.
 
 ## 0.1.2 (2026-11-26)
 
