@@ -65,6 +65,15 @@ void recomp_ihook_uc_debug_menu(Cpu *c, int reg) {
 	              if (on) fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); }
 	if (on && reg == 0) c->r[0] = 0;
 }
+/* Skip the intro: the game object's constructor (1.00: fn_81000f2c) clears its byte +0x1581 at 0x8100120e (strb r6,
+ * [r4, r1], r6 0, r1 0x1581); the published patch for 1.03 stores r0 (1) there instead (illusion's "Skip Intro",
+ * 0x810011d2). Same here, after the store. Off unless the setting "skip_intro" is 1 (RECOMP_SKIP_INTRO wins). */
+void recomp_ihook_uc_skip_intro(Cpu *c, int reg) {
+	static int on = -1;
+	if (on < 0) { const char *e = getenv("RECOMP_SKIP_INTRO"); on = e && *e ? *e != '0' : settings_int("skip_intro", 0) != 0;
+	              if (on) fprintf(stderr, "uc skip intro: on\n"); }
+	if (on && reg == 6 && c->r[1] == 0x1581) WR8(c->r[4] + 0x1581, 1);
+}
 static int uc_cursor_stroke(void) { extern int window_last_touch_key(int port); int k = window_last_touch_key(0); return k == 1 || k == 2; }
 void recomp_ihook_uc_shape_threshold(Cpu *c, int reg) {
 	if (reg < 0 || reg > 14 || c->r[reg] != 0x3f4ccccdu || !uc_cursor_stroke()) return;
