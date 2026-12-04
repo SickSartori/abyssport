@@ -630,11 +630,42 @@ void recomp_hook_uc_balance_tick(Cpu *c) { (void)c; extern void window_tilt_tick
  * 0x818c9cd0), the same move-controller base -- its slot 3, fn_811e1016, ran on every frame of a 3218-frame count
  * window down the slide (the canoe's and the balance's slot 3: none) */
 void recomp_hook_uc_slide_tick(Cpu *c) { (void)c; extern void window_tilt_tick(int kind); window_tilt_tick(2); }
-static void uc_menu_scan(void);
+static void uc_menu_scan(void); static int uc_ptr(uint32_t p);
+/* RECOMP_UC_LUA=<code>[@@<frame> <code>...] (the first at RECOMP_UC_LUA_AT=<frame>, default 600): each piece of Lua run
+ * once in the game's main script state, on its own thread between frames, at its frame -- a test reaching a place
+ * without walking there (Player:Teleport("<locator or hotbox>"); a level's own objects are not the main state's
+ * globals). luaL_loadbuffer is fn_8100cb06 (luaB_loadstring's call, the base library's table at 0x8188b3c0),
+ * lua_pcall fn_8100af5c, lua_tolstring fn_8100a6da; the VM at [0x81905348], +4 its main lua_State. A failure's
+ * message goes to the log (and stays on the state's stack: a test's tool). */
+static void uc_lua_run(Cpu *c, const char *code, size_t n) {
+	extern uint64_t display_frames(void); extern GuestFn guest_lookup(uint32_t a); extern uint32_t guest_alloc(uint32_t size, uint32_t align);
+	const uint32_t vm = RD32(0x81905348u), L = uc_ptr(vm) ? RD32(vm + 4) : 0;
+	GuestFn load = guest_lookup(0x8100cb06u), pcall = guest_lookup(0x8100af5cu), tostr = guest_lookup(0x8100a6dau);
+	if (!uc_ptr(L) || !load || !pcall || !tostr) { fprintf(stderr, "uc lua: no script state (L %#x)\n", L); return; }
+	const uint32_t buf = guest_alloc((uint32_t)n + 16, 16);
+	memcpy(G(buf), code, n); memcpy(G(buf + (uint32_t)n + 1), "=uc_lua", 8);
+	Cpu x = *c; const uint32_t sp = (c->r[13] - 1024) & ~7u;
+	x.r[0] = L; x.r[1] = buf; x.r[2] = (uint32_t)n; x.r[3] = buf + (uint32_t)n + 1; x.r[13] = sp; x.r[14] = 0xfffffffe;
+	load(&x); const uint32_t lr = x.r[0]; uint32_t pr = ~0u;
+	if (!lr) { x = *c; x.r[0] = L; x.r[1] = x.r[2] = x.r[3] = 0; x.r[13] = sp; x.r[14] = 0xfffffffe; pcall(&x); pr = x.r[0]; }
+	const char *why = "";
+	if (lr || pr) { x = *c; x.r[0] = L; x.r[1] = (uint32_t)-1; x.r[2] = 0; x.r[13] = sp; x.r[14] = 0xfffffffe; tostr(&x); if (uc_ptr(x.r[0])) why = (const char *)G(x.r[0]); }
+	fprintf(stderr, "uc lua: frame %llu: load %u, run %d: %.*s%s%s\n", (unsigned long long)display_frames(), lr, (int)pr, (int)n, code, *why ? " -- " : "", why);
+}
+static void uc_lua_exec(Cpu *c) {
+	static const char *next = (const char *)1; static uint64_t when;
+	extern uint64_t display_frames(void);
+	if (next == (const char *)1) { next = getenv("RECOMP_UC_LUA"); const char *at = getenv("RECOMP_UC_LUA_AT"); when = at ? (uint64_t)atoll(at) : 600; }
+	if (!next || display_frames() < when) return;
+	const char *end = strstr(next, "@@");
+	uc_lua_run(c, next, end ? (size_t)(end - next) : strlen(next));
+	if (end) { char *rest; when = strtoull(end + 2, &rest, 10); next = rest; } else next = 0;
+}
 void recomp_hook_uc_items_reset(Cpu *c) {
 	uint32_t n = RD32(c->r[0] + 0xeac);
 	if (n > uc_items_peak) uc_items_peak = n;
 	uc_menu_scan();   /* (once a frame, the menus' too: the renderer runs under them) */
+	uc_lua_exec(c);
 }
 /* ---- Uncharted's menus by the pad and the keyboard (ui/menunav.h). Its menus are touch only: no button moves through
  * them. What a touch can reach is one router's table (fn_8125bc2c's, 0x1c an entry, +4 the widget; found through the UI
