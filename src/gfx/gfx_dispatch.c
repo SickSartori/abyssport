@@ -156,6 +156,19 @@ static void point_draw_seen(const GfxDraw *d) {
 	if (cap < 0) cap = getenv("RECOMP_CAPTURE_ON_POINTS") != 0;
 	if (n < 8) { n++; fprintf(stderr, "    gfx: frame %llu: point sprite draw, %u points, polygon mode %u, width %u, vprog %#x fprog %#x\n", (unsigned long long)presented, d->count, d->polygon_mode, d->point_line_width, d->vprog, d->fprog); }
 	if (cap == 1) { cap = 2; gfxcap_request(); fprintf(stderr, "capture requested (RECOMP_CAPTURE_ON_POINTS)\n"); }
+	/* a swipe prompt on screen: the game wants a swipe, so the right stick's flick and the mouse's drag make one while
+	 * it shows (window.c window_touch_gesture_hint, good for 200 ms a call). Nothing told the window so in Uncharted,
+	 * and the flick the controls card promises only turned the camera (issue 7). Here, before the backends part, so a
+	 * software scene's prompt counts too. Each time the window opens goes to the log with its frame and programs: a
+	 * point draw that isn't a prompt would mute the right stick for a moment, and this is how one would show.
+	 * RECOMP_SWIPE_HINT=0: off */
+	static int hint = -1; if (hint < 0) { const char *e = getenv("RECOMP_SWIPE_HINT"); hint = !(e && *e == '0'); }
+	if (!hint) return;
+	static uint64_t last_us; static int opened;
+	const uint64_t now = now_us();
+	if ((!last_us || now - last_us > 200000) && opened < 200) { opened++; fprintf(stderr, "    touch swipe: frame %llu: a swipe prompt drawn (vprog %#x fprog %#x): the right stick's flick and the mouse's drag swipe\n", (unsigned long long)presented, d->vprog, d->fprog); }
+	last_us = now;
+	extern void window_touch_gesture_hint(void); window_touch_gesture_hint();
 }
 void gfx_draw(const GfxDraw *d) {
 	int m = metrics_on(); uint64_t t0 = m ? now_us() : 0;

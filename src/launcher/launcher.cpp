@@ -38,6 +38,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>   // (SHGetKnownFolderPath: Documents, find_data_directory)
 
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlgpu3.h"
@@ -90,6 +91,8 @@ struct Texts {
     const char *anisotropy;
     const char *fsr, *fsr_detail, *post_aa, *post_aa_detail, *sharpen, *ssao, *ssao_detail, *shadows, *shadow_names[3];
     const char *fov, *fov_detail, *view_distance, *view_distance_detail, *language, *language_names[5], *game_language, *game_language_detail;
+    const char *debug_menu, *debug_menu_detail, *debug_menu_remake;  // the game's own debug menu (game/hooks.c uc_debug_menu)
+    const char *skip_intro, *skip_intro_detail;  // the intro skipped (game/hooks.c uc_skip_intro); debug_menu_remake when the game lacks it
     const char *volume, *no, *yes;
     const char *controls_lead, *tab_keys, *tab_mouse, *tab_how;
     const char *press_key, *default_keys, *none;
@@ -106,7 +109,7 @@ struct Texts {
     const char *move_hint, *select, *back, *pages_hint, *tabs_hint;
     const char *starting;
     // the first run: the game made from the player's copy (tools/make_game.py, tools/build_game.py)
-    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *duration, *compile_only;
+    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *copy_not_game, *copy_no_licence, *duration, *compile_only;
     const char *steps[7];
     const char *enter;  // the key's name in the hints
     const char *support, *support_sub, *report;
@@ -144,6 +147,8 @@ const Texts kItalian = {
     "Campo visivo", "1.00 è quello del gioco", "Distanza visiva", "Rocce e vegetazione spariscono più lontano",
     "Lingua del launcher", {"Automatica", "Italiano", "English", "Português", "Español"},
     "Lingua del gioco", "Testi e voci: Automatica segue Windows",
+    "Menu di debug", "Il menu degli sviluppatori: tutti i capitoli, trucchi. Dalla prossima partita", "Serve rifare il gioco: Cambia copia, scegli la tua copia, Prepara",
+    "Salta l'introduzione", "All'avvio, dritto alla schermata del titolo. Dalla prossima partita",
     "Volume", "No", "Sì",
     "I controller funzionano così come sono. Qui scegli tasti e mouse, e vedi come si gioca senza touch.",
     "Tastiera", "Mouse e controller", "Come si gioca",
@@ -198,6 +203,8 @@ const Texts kItalian = {
     "Il file del firmware", "PSVUPDAT.PUP, aggiornamento 3.74 di PS Vita",
     "Scegli", "PREPARA", "Annulla", "Preparazione non riuscita",
     "Servono almeno %d GB liberi in %s",
+    "Questa cartella non è il gioco: non contiene eboot.bin e sce_sys. Scegli la cartella PCSA00029 o PCSF00012 stessa, estratta (non un file .zip, .7z, .pkg o .vpk, né la cartella che la contiene).",
+    "A questa copia manca la licenza, sce_sys/package/work.bin: senza non si può decifrare. Serve la cartella come NoNpDrm la copia dalla console.",
     "Una volta sola: circa 15 minuti. Il gioco viene decrittato, ricompilato e compilato su questo PC.",
     "Il gioco è pronto ma va compilato per questa versione del port: circa 6 minuti.",
     {"Decrittazione del firmware", "Decrittazione del gioco", "Controllo della versione 1.00", "Analisi del codice",
@@ -238,6 +245,8 @@ const Texts kEnglish = {
     "Field of view", "1.00 is the game's own", "View distance", "Rocks and foliage fade out further away",
     "Launcher language", {"Automatic", "Italiano", "English", "Português", "Español"},
     "Game language", "Text and voices: Automatic follows Windows",
+    "Debug menu", "The developers' menu: every chapter, cheats. From the next start", "The game must be made again: Change copy, choose your copy, Prepare",
+    "Skip the intro", "Straight to the title screen at start. From the next start",
     "Volume", "No", "Yes",
     "Controllers work as they are. Here you choose keys and mouse, and see how to play without touch.",
     "Keyboard", "Mouse and controller", "How to play",
@@ -292,6 +301,8 @@ const Texts kEnglish = {
     "The firmware file", "PSVUPDAT.PUP, PS Vita system update 3.74",
     "Choose", "PREPARE", "Cancel", "Preparing failed",
     "At least %d GB must be free in %s",
+    "This folder is not the game: it has no eboot.bin and sce_sys. Choose the PCSA00029 or PCSF00012 folder itself, unpacked (not a .zip, .7z, .pkg or .vpk file, nor the folder that holds it).",
+    "This copy has no licence, sce_sys/package/work.bin: it cannot be decrypted without it. The folder is needed as NoNpDrm copies it off the console.",
     "Once only: about 15 minutes. The game is decrypted, recompiled and compiled on this PC.",
     "The game is ready but must be compiled for this version of the port: about 6 minutes.",
     {"Decrypting the firmware", "Decrypting the game", "Checking version 1.00", "Analysing the code",
@@ -337,6 +348,8 @@ const Texts kPortuguese = {
     "Campo de visão", "1.00 é o do jogo", "Distância de visão", "Rochas e vegetação somem mais longe",
     "Idioma do launcher", {"Automático", "Italiano", "English", "Português", "Español"},
     "Idioma do jogo", "Textos e vozes: Automático segue o Windows",
+    "Menu de depuração", "O menu dos desenvolvedores: todos os capítulos, trapaças. A partir do próximo início", "É preciso refazer o jogo: Trocar cópia, escolha sua cópia, Preparar",
+    "Pular a introdução", "Direto à tela de título ao iniciar. A partir do próximo início",
     "Volume", "Não", "Sim",
     "Os controles funcionam como estão. Aqui você escolhe teclas e mouse, e vê como jogar sem toque.",
     "Teclado", "Mouse e controle", "Como jogar",
@@ -391,6 +404,8 @@ const Texts kPortuguese = {
     "O arquivo do firmware", "PSVUPDAT.PUP, atualização 3.74 do sistema do PS Vita",
     "Escolher", "PREPARAR", "Cancelar", "A preparação falhou",
     "São necessários pelo menos %d GB livres em %s",
+    "Esta pasta não é o jogo: não contém eboot.bin e sce_sys. Escolha a própria pasta PCSA00029 ou PCSF00012, extraída (não um arquivo .zip, .7z, .pkg ou .vpk, nem a pasta que a contém).",
+    "Esta cópia não tem a licença, sce_sys/package/work.bin: sem ela não pode ser decifrada. É preciso a pasta como o NoNpDrm a copia do console.",
     "Só uma vez: cerca de 15 minutos. O jogo é descriptografado, recompilado e compilado neste PC.",
     "O jogo está pronto, mas precisa ser compilado para esta versão do port: cerca de 6 minutos.",
     {"Descriptografando o firmware", "Descriptografando o jogo", "Verificando a versão 1.00", "Analisando o código",
@@ -431,6 +446,8 @@ const Texts kSpanish = {
     "Campo de visión", "1.00 es el del juego", "Distancia de visión", "Rocas y vegetación desaparecen más lejos",
     "Idioma del launcher", {"Automático", "Italiano", "English", "Português", "Español"},
     "Idioma del juego", "Textos y voces: Automático sigue a Windows",
+    "Menú de depuración", "El menú de los desarrolladores: todos los capítulos, trucos. Desde el próximo inicio", "Hay que rehacer el juego: Cambiar copia, elige tu copia, Preparar",
+    "Saltar la introducción", "Directo a la pantalla de título al iniciar. Desde el próximo inicio",
     "Volumen", "No", "Sí",
     "Los mandos funcionan tal cual. Aquí eliges teclas y ratón, y ves cómo se juega sin pantalla táctil.",
     "Teclado", "Ratón y mando", "Cómo se juega",
@@ -485,6 +502,8 @@ const Texts kSpanish = {
     "El archivo del firmware", "PSVUPDAT.PUP, actualización 3.74 del sistema de PS Vita",
     "Elegir", "PREPARAR", "Cancelar", "La preparación falló",
     "Se necesitan al menos %d GB libres en %s",
+    "Esta carpeta no es el juego: no contiene eboot.bin y sce_sys. Elige la propia carpeta PCSA00029 o PCSF00012, extraída (no un archivo .zip, .7z, .pkg o .vpk, ni la carpeta que la contiene).",
+    "A esta copia le falta la licencia, sce_sys/package/work.bin: sin ella no se puede descifrar. Hace falta la carpeta tal como NoNpDrm la copia de la consola.",
     "Solo una vez: unos 15 minutos. El juego se descifra, se recompila y se compila en este PC.",
     "El juego está listo, pero debe compilarse para esta versión del port: unos 6 minutos.",
     {"Descifrando el firmware", "Descifrando el juego", "Comprobando la versión 1.00", "Analizando el código",
@@ -731,6 +750,10 @@ struct GameLanguage { const char *code, *name, *console; };
 const GameLanguage kGameLanguages[] = {
     {"en", "English (US)", "1"}, {"en-gb", "English (UK)", "18"}, {"fr", "Franç" "ais", "2"}, {"de", "Deutsch", "4"},
     {"it", "Italiano", "5"}, {"nl", "Nederlands", "6"}, {"es", "Españ" "ol", "3"},
+    // PCSF00001, the other European release (issue 1): its strings files add these (the console's codes: 7 Portuguese,
+    // 8 Russian, 12 Finnish, 13 Swedish, 14 Danish, 15 Norwegian, 16 Polish)
+    {"pt", "Português", "7"}, {"ru", "Русский", "8"}, {"pl", "Polski", "16"}, {"fi", "Suomi", "12"}, {"sv", "Svenska", "13"},
+    {"da", "Dansk", "14"}, {"no", "Norsk", "15"},
 };
 
 // The one played from a copy's (codes): the setting when the copy has it, else Windows' language when it has that,
@@ -746,6 +769,13 @@ const GameLanguage& game_language(const std::vector<std::string>& codes) {
         case LANG_GERMAN: wanted = "de"; break;
         case LANG_DUTCH: wanted = "nl"; break;
         case LANG_SPANISH: wanted = "es"; break;
+        case LANG_PORTUGUESE: wanted = "pt"; break;
+        case LANG_RUSSIAN: wanted = "ru"; break;
+        case LANG_POLISH: wanted = "pl"; break;
+        case LANG_FINNISH: wanted = "fi"; break;
+        case LANG_SWEDISH: wanted = "sv"; break;
+        case LANG_DANISH: wanted = "da"; break;
+        case LANG_NORWEGIAN: wanted = "no"; break;
         default: wanted = SUBLANGID(windows) == SUBLANG_ENGLISH_US ? "en" : "en-gb";
         }
         if (!has(wanted)) wanted = has("en") ? "en" : "en-gb";
@@ -968,8 +998,43 @@ private:
     std::string chosen_copy_, chosen_pup_;   // UTF-8
     bool prepare_auto_ = false;              // ABYSS_LAUNCHER_PREPARE: started by a script, which waits for the end
     std::string game_version_;
-    // the logs, in the game's folder (recomplauncher.json's "logs" too); a crash's report made at this opening or return
-    fs::path logs_directory() const { return game_directory_ / "logs"; }
+    // The player's files, saves and logs, as mc3port keeps them: Documents\abyssport, or the launcher's own folder when
+    // portable.txt is there (a USB stick); ABYSS_DATA_DIR another. Updates and uninstalling never touch them, and they are
+    // found without going down the game's library (recomplauncher.json's "saves" and "logs" say the same). Empty: the
+    // game's menu started without the launcher (play.cmd), which keeps the old places in the game's folder.
+    // What the launcher reads and runs (its letters and pictures, the shader recipes, Python, the compiler, the runtime):
+    // the release's files/ folder, which keeps them out of the way of the player's; the build tree has them beside it.
+    // the game's code made with the debug menu's hook (0.1.3's tools/PCSA00029.toml on): its name in the code
+    bool game_has_hook(const char* name) const {
+        std::ifstream f(game_directory_ / "game.h"); const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        return text.find(name) != std::string::npos;
+    }
+    bool game_has_debug_hook() const { static int has = -1; if (has < 0) has = game_has_hook("recomp_ihook_uc_debug_menu"); return has == 1; }
+    bool game_has_intro_hook() const { static int has = -1; if (has < 0) has = game_has_hook("recomp_ihook_uc_skip_intro"); return has == 1; }
+    fs::path files_directory() const { std::error_code e; return fs::is_directory(exe_directory_ / "files", e) ? exe_directory_ / "files" : exe_directory_; }
+    fs::path data_directory_;
+    void find_data_directory();
+    void remove_old_layout();
+    fs::path logs_directory() const { return data_directory_.empty() ? game_directory_ / "logs" : data_directory_ / "logs"; }
+    fs::path saves_directory() const { return data_directory_.empty() ? game_directory_ / "fs" / "savedata0" : data_directory_ / "saves"; }
+    static bool has_files(const fs::path& folder) {   // a file anywhere in it: an empty folder (opened by About, made by hand) holds no saves
+        std::error_code e;
+        for (fs::recursive_directory_iterator it(folder, e), end; !e && it != end; it.increment(e)) if (it->is_regular_file(e)) return true;
+        return false;
+    }
+    // The folder the game reads its saves from: in the game's menu what the launcher told it (RECOMP_SAVEDATA; none, after
+    // a copy that failed: the old one); in the launcher the new one, unless it is still empty and the old one is not.
+    fs::path saves_in_use() const {
+#ifdef ABYSS_LAUNCHER_IN_GAME
+        if (const wchar_t* dir = _wgetenv(L"RECOMP_SAVEDATA"); dir && *dir) return dir;
+        return game_directory_ / "fs" / "savedata0";
+#else
+        const fs::path old = game_directory_ / "fs" / "savedata0";
+        return has_files(saves_directory()) || !has_files(old) ? saves_directory() : old;
+#endif
+    }
+    std::string saves_note_;  // what copy_old_saves did, for the head of the log
+    bool copy_old_saves();
     bool crash_ready_ = false;
     std::string crash_summary_;
     void check_crash() { if (game_ready_) crash_ready_ = crash_report::make(logs_directory(), crash_summary_) || crash_ready_; }
@@ -1022,9 +1087,16 @@ private:
 // --- start-up ---
 
 bool Launcher::start() {
+    // A controller's input even when Windows hasn't given the window the focus: SDL drops it otherwise, and a launcher
+    // opened by another program (RecompLauncher, the installer's last page, a shortcut while something else had the
+    // focus) often starts without it -- then only a click made the pad work. (Not verified as the cause of the reports:
+    // the likely one.) The window is also raised once it is shown.
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return false;
     const char* base = SDL_GetBasePath();
     exe_directory_ = base ? fs::path(base) : fs::current_path();
+    find_data_directory();
+    remove_old_layout();
 
     // The settings: the game's own file (in the folder it runs from) under the shared one, as the runtime reads them.
     find_game();
@@ -1046,6 +1118,7 @@ bool Launcher::start() {
     const bool shot = std::getenv("ABYSS_LAUNCHER_SHOT") != nullptr;
     window_ = SDL_CreateWindow("abyssport", shot ? 1600 : width, shot ? 900 : height, SDL_WINDOW_RESIZABLE | (shot ? SDL_WINDOW_HIDDEN : 0));
     if (!window_) return false;
+    if (!shot) SDL_RaiseWindow(window_);   // (Windows may still refuse the focus to a program another one started)
     device_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
     if (!device_ || !SDL_ClaimWindowForGPUDevice(device_, window_)) return false;
     SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
@@ -1113,13 +1186,14 @@ void Launcher::stop() {
 void Launcher::load_fonts() {
     ImGuiIO& io = ImGui::GetIO();
     const auto add = [&](const char* file, bool symbols) -> ImFont* {
-        const std::string path = (exe_directory_ / "fonts" / file).string();
+        const std::string path = (files_directory() / "fonts" / file).string();
         ImFont* font = fs::exists(path) ? io.Fonts->AddFontFromFileTTF(path.c_str(), 20.0f) : nullptr;
         if (!font) return io.Fonts->AddFontDefault();
         if (symbols && fs::exists("C:\\Windows\\Fonts\\seguisym.ttf")) {  // arrows and other signs Barlow lacks
             ImFontConfig merge;
             merge.MergeMode = true;
             io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisym.ttf", 20.0f, &merge);
+            if (fs::exists("C:\\Windows\\Fonts\\segoeui.ttf")) io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 20.0f, &merge);  // Cyrillic (Русский), which Barlow lacks
         }
         return font;
     };
@@ -1178,22 +1252,22 @@ unsigned char* load_rgba(const fs::path& file, int* w, int* h) {
 void Launcher::load_art() {
     int w = 0, h = 0;
     if (!emblem_) {
-        if (unsigned char* emblem = load_rgba(exe_directory_ / "art" / "emblem.png", &w, &h)) {
+        if (unsigned char* emblem = load_rgba(files_directory() / "art" / "emblem.png", &w, &h)) {
             emblem_ = make_texture(emblem, w, h);
             stbi_image_free(emblem);
         }
-        if (unsigned char* art = load_rgba(exe_directory_ / "art" / "pad.png", &w, &h)) {
+        if (unsigned char* art = load_rgba(files_directory() / "art" / "pad.png", &w, &h)) {
             pad_art_ = make_texture(art, w, h);
             stbi_image_free(art);
         }
-        if (unsigned char* art = load_rgba(exe_directory_ / "art" / "pad_bumpers.png", &w, &h)) {
+        if (unsigned char* art = load_rgba(files_directory() / "art" / "pad_bumpers.png", &w, &h)) {
             pad_bumpers_ = make_texture(art, w, h);
             stbi_image_free(art);
         }
     }
     const auto own_background = [&] {
         static const char* const kOwn[] = {"bg_temple.jpg", "bg_chasm.jpg", "bg_cave.jpg", "bg_ruins.jpg"};
-        if (unsigned char* picture = load_rgba(exe_directory_ / "art" / kOwn[std::rand() % 4], &w, &h)) {
+        if (unsigned char* picture = load_rgba(files_directory() / "art" / kOwn[std::rand() % 4], &w, &h)) {
             background_ = make_texture(picture, w, h);
             background_width_ = w;
             background_height_ = h;
@@ -1223,6 +1297,118 @@ void Launcher::load_art() {
     if (!background_ && !in_game_) own_background();  // a copy without its picture: one of ours, as before there is a copy
 }
 
+// The game's own files as it reads them, <recomp>/fs/app0: a junction to <recomp>/../app0 (tools/make_game.py's
+// link_dir), and a junction keeps the full path it was made with. A folder moved or renamed after the game was made
+// left it pointing at the old place: Play was offered, the game found no gamedata.bin and closed, and the launcher,
+// reading no languages from the copy, started it in English. The link is made again where the files are now; only a
+// link is ever removed, never a folder with files in it.
+void repair_app0_link(const fs::path& recomp) {
+    std::error_code error;
+    const fs::path link = recomp / "fs" / "app0", target = recomp.parent_path() / "app0";
+    if (fs::exists(link / "gamedata.bin", error) || !fs::exists(target / "gamedata.bin", error)) return;
+    const DWORD attributes = GetFileAttributesW(link.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) {
+        if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || !RemoveDirectoryW(link.c_str())) return;
+    }
+    fs::create_directories(link.parent_path(), error);
+    if (!CreateDirectoryW(link.c_str(), nullptr)) return;
+    // a mount point's reparse data: the tag, the data's length, then the two names' offsets and lengths and the names
+    // themselves (the NT path, then the one shown), each ended by a zero
+    const std::wstring shown = target.wstring(), nt = L"\\??\\" + shown;
+    const size_t nt_bytes = nt.size() * sizeof(wchar_t), shown_bytes = shown.size() * sizeof(wchar_t);
+    std::vector<unsigned char> data(16 + nt_bytes + 2 + shown_bytes + 2, 0);
+    const DWORD tag = 0xA0000003u;  // IO_REPARSE_TAG_MOUNT_POINT
+    const unsigned short lengths[] = {static_cast<unsigned short>(data.size() - 8), 0, 0, static_cast<unsigned short>(nt_bytes),
+                                      static_cast<unsigned short>(nt_bytes + 2), static_cast<unsigned short>(shown_bytes)};
+    std::memcpy(data.data(), &tag, 4);
+    std::memcpy(data.data() + 4, lengths, sizeof(lengths));
+    std::memcpy(data.data() + 16, nt.data(), nt_bytes);
+    std::memcpy(data.data() + 16 + nt_bytes + 2, shown.data(), shown_bytes);
+    HANDLE handle = CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    DWORD returned = 0;
+    const bool linked = handle != INVALID_HANDLE_VALUE &&
+                        DeviceIoControl(handle, 0x000900A4 /* FSCTL_SET_REPARSE_POINT */, data.data(), static_cast<DWORD>(data.size()), nullptr, 0, &returned, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+    if (!linked) RemoveDirectoryW(link.c_str());  // (an empty folder there would hide the reason from the next start)
+}
+
+// The player's files (data_directory_): ABYSS_DATA_DIR; the launcher's folder with portable.txt in it; Documents\abyssport;
+// else the launcher's folder. The game's menu takes the launcher's word for it (ABYSS_DATA_DIR, start_game).
+void Launcher::find_data_directory() {
+    if (const wchar_t* dir = _wgetenv(L"ABYSS_DATA_DIR"); dir && *dir) {
+        data_directory_ = dir;
+        return;
+    }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    std::error_code error;
+    if (fs::exists(exe_directory_ / "portable.txt", error)) {
+        data_directory_ = exe_directory_;
+        return;
+    }
+    PWSTR documents = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents)) && documents) {
+        const fs::path folder = fs::path(documents) / "abyssport";
+        CoTaskMemFree(documents);
+        fs::create_directories(folder, error);
+        if (!error) {
+            data_directory_ = folder;
+            return;
+        }
+    }
+    data_directory_ = exe_directory_;
+#endif
+}
+
+// A zip of 0.1.3 or later extracted over 0.1.2 or before: the old copies of what is now in files\ and docs\ (python,
+// the compiler, the runtime, the tools, the pictures, the licences, the source: about 5,700 files nothing reads any more)
+// go, by these names only, and only once the new ones are there. The installer does the same ([InstallDelete]);
+// RecompLauncher removes a release's old files itself. Never game\, where the game and 0.1.2's saves are.
+void Launcher::remove_old_layout() {
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    std::error_code error;
+    if (!fs::exists(exe_directory_ / "files" / "python" / "python.exe", error) || !fs::exists(exe_directory_ / "docs" / "CHANGELOG.md", error)) return;
+    for (const char* name : {"python", "toolchain", "runtime", "tools", "art", "fonts", "licenses", "source"}) {
+        if (fs::is_directory(exe_directory_ / name, error)) fs::remove_all(exe_directory_ / name, error);
+    }
+    for (const char* name : {"shaders.txt", "README.md", "CHANGELOG.md", "THIRD_PARTY.md"}) fs::remove(exe_directory_ / name, error);
+#endif
+}
+
+// Saves from 0.1.2 and before, in the game's own folder (<recomp>/fs/savedata0): copied to the player's folder the first
+// time, when it has none, and compared file by file before the copy is used; the old ones stay where they were (nothing is
+// lost if anything goes wrong). Into a folder under another name first, so a copy cut short never looks like the saves.
+bool Launcher::copy_old_saves() {
+    saves_note_.clear();
+    if (data_directory_.empty() || !game_ready_) return true;
+    std::error_code error;
+    const fs::path old = game_directory_ / "fs" / "savedata0", saves = saves_directory();
+    if (has_files(saves) || !has_files(old)) return true;   // (done before, or nothing to copy)
+    // an empty new folder (About's button, or made by hand) is not the saves: it goes, so the copy can take its name
+    fs::remove_all(saves, error);
+    fs::path partial = saves;
+    partial += ".copying";
+    fs::remove_all(partial, error);
+    fs::create_directories(saves.parent_path(), error);   // (the player's folder, on its first use)
+    error.clear();
+    fs::copy(old, partial, fs::copy_options::recursive, error);
+    bool same = !error;
+    for (fs::recursive_directory_iterator it(old, error), end; same && !error && it != end; it.increment(error)) {
+        if (!it->is_regular_file(error)) continue;
+        const fs::path copy = partial / fs::relative(it->path(), old, error);
+        std::ifstream a(it->path(), std::ios::binary), b(copy, std::ios::binary);
+        same = a && b && std::equal(std::istreambuf_iterator<char>(a), std::istreambuf_iterator<char>(), std::istreambuf_iterator<char>(b));
+    }
+    if (same && !error) fs::rename(partial, saves, error);
+    if (!same || error) {
+        std::error_code ignored;
+        fs::remove_all(partial, ignored);
+        saves_note_ = "saves: the copy of " + old.string() + " to " + saves.string() + " failed or did not match: this run uses the old folder\n";
+        return false;
+    }
+    saves_note_ = "saves: copied from " + old.string() + " to " + saves.string() + " (the old ones stay there)\n";
+    return true;
+}
+
 // Where the game is: ABYSS_GAME_DIR, the build tree's game/library (the launcher runs from build/<preset>), or the
 // player's library in %LOCALAPPDATA%/abyssport. Ready: its memory image is there, made by tools/make_game.py.
 void Launcher::find_game() {
@@ -1237,6 +1423,7 @@ void Launcher::find_game() {
         if (fs::exists(candidate / "game.img", error)) {
             game_directory_ = fs::weakly_canonical(candidate, error);
             game_ready_ = true;
+            repair_app0_link(game_directory_);  // (the folder moved since the game was made)
             break;
         }
     }
@@ -1254,7 +1441,7 @@ void Launcher::find_game() {
         {   // which release the copy is (its library is under PCSA00029 either way: the same code): its param.sfo's TITLE_ID
             std::ifstream sfo(game_directory_ / "fs" / "app0" / "sce_sys" / "param.sfo", std::ios::binary);
             const std::string bytes((std::istreambuf_iterator<char>(sfo)), std::istreambuf_iterator<char>());
-            title_id_ = bytes.find("PCSF00012") != std::string::npos ? "PCSF00012" : "PCSA00029";
+            title_id_ = bytes.find("PCSF00012") != std::string::npos ? "PCSF00012" : bytes.find("PCSF00001") != std::string::npos ? "PCSF00001" : "PCSA00029";
         }
         if (FILE* file = _wfopen((game_directory_ / "fs" / "app0" / "gamedata.bin").c_str(), L"rb")) {
             unsigned char head[16] = {};
@@ -1275,8 +1462,8 @@ void Launcher::find_game() {
     program_ = exe_directory_ / "abyss.exe";
     if (!fs::exists(program_, error) && game_ready_) program_ = game_directory_.parent_path().parent_path().parent_path().parent_path() / "abyss.exe";
     program_ready_ = fs::exists(program_, error);
-    tools_ready_ = fs::exists(exe_directory_ / "python" / "python.exe", error) && fs::exists(exe_directory_ / "tools" / "make_game.py", error) &&
-                   fs::exists(exe_directory_ / "runtime" / "lib" / "libabyssrt.a", error);
+    tools_ready_ = fs::exists(files_directory() / "python" / "python.exe", error) && fs::exists(files_directory() / "tools" / "make_game.py", error) &&
+                   fs::exists(files_directory() / "runtime" / "lib" / "libabyssrt.a", error);
 }
 
 // --- the first run: the game made from the player's copy ---
@@ -1317,7 +1504,7 @@ bool Launcher::run_tool(const std::wstring& command, bool making) {
     if (!started) {
         CloseHandle(read);
         std::lock_guard<std::mutex> hold(setup_lock_);
-        setup_error_ = "Python did not start: " + (exe_directory_ / "python" / "python.exe").string();
+        setup_error_ = "Python did not start: " + (files_directory() / "python" / "python.exe").string();
         return false;
     }
     AssignProcessToJobObject(setup_job_, process.hProcess);
@@ -1367,6 +1554,39 @@ void Launcher::start_setup() {
     const fs::path library = game_ready_ ? game_directory_.parent_path().parent_path().parent_path() : base / "library";
     // the game already made, only compiled again: its own library
     const fs::path recomp = remake ? library / "decrypted" / "PCSA00029" / "recomp" : game_directory_;
+    if (remake) {
+        // the folder chosen, looked at before minutes of work on it: a report came with nothing but the tools' last
+        // line (issue 3). One folder too high (an archive unpacked into a folder of its own name) is put right here.
+        auto is_game = [](const fs::path& folder) {
+            std::error_code e;
+            return fs::exists(folder / "eboot.bin", e) && fs::exists(folder / "sce_sys" / "param.sfo", e);
+        };
+        std::error_code e;
+        fs::path copy = fs::u8path(chosen_copy_);
+        if (!is_game(copy)) {
+            fs::path inside;
+            int found = 0;
+            for (const fs::directory_entry& entry : fs::directory_iterator(copy, e)) {
+                if (entry.is_directory(e) && is_game(entry.path())) {
+                    inside = entry.path();
+                    ++found;
+                }
+            }
+            if (found == 1) copy = inside;
+        }
+        // (a copy without sce_pfs is already decrypted: make_game.py says what is wrong with it, if anything)
+        const char* problem = !is_game(copy) ? t.copy_not_game
+                              : fs::exists(copy / "sce_pfs" / "files.db", e) && !fs::exists(copy / "sce_sys" / "package" / "work.bin", e) ? t.copy_no_licence
+                              : nullptr;
+        std::lock_guard<std::mutex> hold(setup_lock_);
+        if (problem) {
+            setup_error_ = problem;
+            setup_tail_.clear();
+            return;
+        }
+        const auto utf8 = copy.u8string();
+        chosen_copy_.assign(utf8.begin(), utf8.end());
+    }
     const int need_gb = remake ? 8 : 1;   // the library is 3.6 GB, the firmware and the game's copy decrypted on the way
     std::error_code error;
     fs::create_directories(base, error);
@@ -1393,15 +1613,15 @@ void Launcher::start_setup() {
 
     auto quote = [](const fs::path& p) { return L"\"" + p.wstring() + L"\""; };
     auto utf8_path = [](const std::string& s) { return fs::u8path(s); };
-    const fs::path python = exe_directory_ / "python" / "python.exe";
+    const fs::path python = files_directory() / "python" / "python.exe";
     std::vector<std::pair<std::wstring, bool>> commands;
     if (remake) {
-        commands.push_back({quote(python) + L" -u " + quote(exe_directory_ / "tools" / "make_game.py") + L" " + quote(utf8_path(chosen_copy_)) + L" " +
+        commands.push_back({quote(python) + L" -u " + quote(files_directory() / "tools" / "make_game.py") + L" " + quote(utf8_path(chosen_copy_)) + L" " +
                                 quote(utf8_path(chosen_pup_)) + L" --library " + quote(library), true});
     }
     const fs::path program = recomp.parent_path().parent_path().parent_path().parent_path() / "abyss.exe";
-    commands.push_back({quote(python) + L" -u " + quote(exe_directory_ / "tools" / "build_game.py") + L" " + quote(recomp) + L" " +
-                            quote(exe_directory_ / "runtime") + L" " + quote(exe_directory_ / "toolchain" / "llvm-mingw") + L" " + quote(program), false});
+    commands.push_back({quote(python) + L" -u " + quote(files_directory() / "tools" / "build_game.py") + L" " + quote(recomp) + L" " +
+                            quote(files_directory() / "runtime") + L" " + quote(files_directory() / "toolchain" / "llvm-mingw") + L" " + quote(program), false});
     SetEnvironmentVariableW(L"PYTHONIOENCODING", L"utf-8");
     SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
 
@@ -1535,14 +1755,19 @@ void Launcher::start_game() {
     SetEnvironmentVariableA("RECOMP_LANGUAGE", game_languages_.empty() ? nullptr : game_language(game_languages_).console);
     SetEnvironmentVariableA("RECOMP_LOG", "0");
     SetEnvironmentVariableA("ABYSS_LAUNCHER", "1");  // the in-game menu's Quit reads "Back to the launcher"
-    SetEnvironmentVariableW(L"ABYSS_LAUNCHER_DIR", exe_directory_.c_str());  // where the menu finds its letters and pictures
+    SetEnvironmentVariableW(L"ABYSS_LAUNCHER_DIR", files_directory().c_str());  // where the menu finds its letters and pictures
     std::error_code error;
-    for (const fs::path& recipes : {exe_directory_ / "shaders.txt", exe_directory_ / ".." / ".." / "res" / "shaders.txt"}) {
+    for (const fs::path& recipes : {files_directory() / "shaders.txt", exe_directory_ / ".." / ".." / "res" / "shaders.txt"}) {
         if (fs::exists(recipes, error)) {
             SetEnvironmentVariableA("RECOMP_SHADER_RECIPES_SHIPPED", fs::weakly_canonical(recipes, error).string().c_str());
             break;
         }
     }
+    // The player's folder (find_data_directory): the saves there (apputil.c RECOMP_SAVEDATA), copied from the game's folder
+    // the first time; the game's menu opens the same folder (ABYSS_DATA_DIR).
+    const bool saves_copied = copy_old_saves();
+    SetEnvironmentVariableW(L"ABYSS_DATA_DIR", data_directory_.empty() ? nullptr : data_directory_.c_str());
+    SetEnvironmentVariableW(L"RECOMP_SAVEDATA", data_directory_.empty() || !saves_copied ? nullptr : saves_directory().c_str());
     // What the game prints goes to logs/abyss.log, for a bug report; the run before stays as abyss-previous.log (a run
     // started again after a freeze), and a crash's dump goes beside them (src/platform/platform_win32.c).
     const fs::path logs = logs_directory();
@@ -1554,6 +1779,12 @@ void Launcher::start_game() {
     SetEnvironmentVariableW(L"ABYSS_CRASH_DUMP", (logs / "abyss-crash.dmp").c_str());
     SECURITY_ATTRIBUTES inherit = {sizeof(inherit), nullptr, TRUE};
     HANDLE log = CreateFileW((logs / "abyss.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log != INVALID_HANDLE_VALUE) {   // the log's first lines: where the player's files are, and what happened to old saves
+        const auto folder = data_directory_.u8string();
+        const std::string head = "abyssport " ABYSS_VERSION ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + saves_note_;
+        DWORD written = 0;
+        WriteFile(log, head.data(), static_cast<DWORD>(head.size()), &written, nullptr);
+    }
     std::wstring command = L"\"" + program_.wstring() + L"\" game.img 81009ffc 100000000000";
     STARTUPINFOW startup = {};
     startup.cb = sizeof(startup);
@@ -2089,6 +2320,12 @@ void Launcher::page_settings() {
         choice("launcher_language", "auto", language_values, t.language_names, 5, nullptr, 420);
         row(t.check_updates, t.check_updates_detail);
         choice("check_updates", "1", off_on, no_yes, 2);
+        // the game's debug menu: a hook made into the game's code (tools/PCSA00029.toml, uc_debug_menu) -- a game made
+        // before 0.1.3 has none, and the switch says how to get it
+        row(t.debug_menu, game_has_debug_hook() ? t.debug_menu_detail : t.debug_menu_remake);
+        choice("debug_menu", "0", off_on, no_yes, 2);
+        row(t.skip_intro, game_has_intro_hook() ? t.skip_intro_detail : t.debug_menu_remake);
+        choice("skip_intro", "0", off_on, no_yes, 2);
         if (!game_languages_.empty()) {
             // Automatic, then the copy's languages (the US copy: English, French, Spanish; the European one: English,
             // French, German, Italian, Dutch)
@@ -2748,8 +2985,8 @@ void Launcher::page_about() {
         text(body_, px(17), ImVec2(origin_.x, origin_.y + cursor_ + px(7)), kDim, t.folder);
         if (small_button(t.open_saves, ImVec2(origin_.x + px(150), origin_.y + cursor_), "##saves")) {
             std::error_code error;
-            const fs::path saves = game_directory_ / "fs" / "savedata0";
-            fs::create_directories(saves, error);
+            const fs::path saves = saves_in_use();   // (never made here when empty: copy_old_saves would take it for the saves)
+            if (!fs::exists(saves, error)) fs::create_directories(saves, error);
             ShellExecuteA(nullptr, "open", saves.string().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         }
         cursor_ += px(48);
@@ -3288,6 +3525,7 @@ void Launcher::init_in_game(SDL_GPUDevice* device, void (*apply)(const char* key
         exe_directory_ = base ? fs::path(base) : fs::current_path();
     }
     game_directory_ = fs::current_path();  // the game runs in its own folder
+    find_data_directory();                 // (the launcher's ABYSS_DATA_DIR; none: the game's folder, as before)
     game_ready_ = program_ready_ = true;
     load_fonts();
     load_art();

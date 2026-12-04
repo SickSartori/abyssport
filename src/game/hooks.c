@@ -54,6 +54,26 @@ void recomp_hook_uc_shake(Cpu *c) {
  * the templates the minigame has active are compared, so a looser bar accepts the shape it asks for.
  * uc_shape_threshold: after the movt of 0.8 (r1); uc_shape_score: after the score's vsub (s0), logged with
  * RECOMP_UC_SWIPE_TRACE=1. */
+/* The game's debug menu (issue 2): the scripts show it when the Lua function IsFinalRelease (1.00: fn_81113e14,
+ * registered by name at 0x81116376) says no. Its last instruction, 0x81113e96 movs r0, #1, returns one value to Lua
+ * (a boolean it has pushed); 0 returns none, nil, which the scripts take as false: the same change as the published
+ * patch for 1.03 (illusion's "Enable Debug Menu", 0x8110a2c8 there, found by the same name). Off unless the setting
+ * "debug_menu" is 1 (the launcher's switch; RECOMP_DEBUG_MENU wins). Read once: a running game doesn't change it. */
+void recomp_ihook_uc_debug_menu(Cpu *c, int reg) {
+	static int on = -1;
+	if (on < 0) { const char *e = getenv("RECOMP_DEBUG_MENU"); on = e && *e ? *e != '0' : settings_int("debug_menu", 0) != 0;
+	              if (on) fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); }
+	if (on && reg == 0) c->r[0] = 0;
+}
+/* Skip the intro: the game object's constructor (1.00: fn_81000f2c) clears its byte +0x1581 at 0x8100120e (strb r6,
+ * [r4, r1], r6 0, r1 0x1581); the published patch for 1.03 stores r0 (1) there instead (illusion's "Skip Intro",
+ * 0x810011d2). Same here, after the store. Off unless the setting "skip_intro" is 1 (RECOMP_SKIP_INTRO wins). */
+void recomp_ihook_uc_skip_intro(Cpu *c, int reg) {
+	static int on = -1;
+	if (on < 0) { const char *e = getenv("RECOMP_SKIP_INTRO"); on = e && *e ? *e != '0' : settings_int("skip_intro", 0) != 0;
+	              if (on) fprintf(stderr, "uc skip intro: on\n"); }
+	if (on && reg == 6 && c->r[1] == 0x1581) WR8(c->r[4] + 0x1581, 1);
+}
 static int uc_cursor_stroke(void) { extern int window_last_touch_key(int port); int k = window_last_touch_key(0); return k == 1 || k == 2; }
 void recomp_ihook_uc_shape_threshold(Cpu *c, int reg) {
 	if (reg < 0 || reg > 14 || c->r[reg] != 0x3f4ccccdu || !uc_cursor_stroke()) return;
@@ -610,11 +630,42 @@ void recomp_hook_uc_balance_tick(Cpu *c) { (void)c; extern void window_tilt_tick
  * 0x818c9cd0), the same move-controller base -- its slot 3, fn_811e1016, ran on every frame of a 3218-frame count
  * window down the slide (the canoe's and the balance's slot 3: none) */
 void recomp_hook_uc_slide_tick(Cpu *c) { (void)c; extern void window_tilt_tick(int kind); window_tilt_tick(2); }
-static void uc_menu_scan(void);
+static void uc_menu_scan(void); static int uc_ptr(uint32_t p);
+/* RECOMP_UC_LUA=<code>[@@<frame> <code>...] (the first at RECOMP_UC_LUA_AT=<frame>, default 600): each piece of Lua run
+ * once in the game's main script state, on its own thread between frames, at its frame -- a test reaching a place
+ * without walking there (Player:Teleport("<locator or hotbox>"); a level's own objects are not the main state's
+ * globals). luaL_loadbuffer is fn_8100cb06 (luaB_loadstring's call, the base library's table at 0x8188b3c0),
+ * lua_pcall fn_8100af5c, lua_tolstring fn_8100a6da; the VM at [0x81905348], +4 its main lua_State. A failure's
+ * message goes to the log (and stays on the state's stack: a test's tool). */
+static void uc_lua_run(Cpu *c, const char *code, size_t n) {
+	extern uint64_t display_frames(void); extern GuestFn guest_lookup(uint32_t a); extern uint32_t guest_alloc(uint32_t size, uint32_t align);
+	const uint32_t vm = RD32(0x81905348u), L = uc_ptr(vm) ? RD32(vm + 4) : 0;
+	GuestFn load = guest_lookup(0x8100cb06u), pcall = guest_lookup(0x8100af5cu), tostr = guest_lookup(0x8100a6dau);
+	if (!uc_ptr(L) || !load || !pcall || !tostr) { fprintf(stderr, "uc lua: no script state (L %#x)\n", L); return; }
+	const uint32_t buf = guest_alloc((uint32_t)n + 16, 16);
+	memcpy(G(buf), code, n); memcpy(G(buf + (uint32_t)n + 1), "=uc_lua", 8);
+	Cpu x = *c; const uint32_t sp = (c->r[13] - 1024) & ~7u;
+	x.r[0] = L; x.r[1] = buf; x.r[2] = (uint32_t)n; x.r[3] = buf + (uint32_t)n + 1; x.r[13] = sp; x.r[14] = 0xfffffffe;
+	load(&x); const uint32_t lr = x.r[0]; uint32_t pr = ~0u;
+	if (!lr) { x = *c; x.r[0] = L; x.r[1] = x.r[2] = x.r[3] = 0; x.r[13] = sp; x.r[14] = 0xfffffffe; pcall(&x); pr = x.r[0]; }
+	const char *why = "";
+	if (lr || pr) { x = *c; x.r[0] = L; x.r[1] = (uint32_t)-1; x.r[2] = 0; x.r[13] = sp; x.r[14] = 0xfffffffe; tostr(&x); if (uc_ptr(x.r[0])) why = (const char *)G(x.r[0]); }
+	fprintf(stderr, "uc lua: frame %llu: load %u, run %d: %.*s%s%s\n", (unsigned long long)display_frames(), lr, (int)pr, (int)n, code, *why ? " -- " : "", why);
+}
+static void uc_lua_exec(Cpu *c) {
+	static const char *next = (const char *)1; static uint64_t when;
+	extern uint64_t display_frames(void);
+	if (next == (const char *)1) { next = getenv("RECOMP_UC_LUA"); const char *at = getenv("RECOMP_UC_LUA_AT"); when = at ? (uint64_t)atoll(at) : 600; }
+	if (!next || display_frames() < when) return;
+	const char *end = strstr(next, "@@");
+	uc_lua_run(c, next, end ? (size_t)(end - next) : strlen(next));
+	if (end) { char *rest; when = strtoull(end + 2, &rest, 10); next = rest; } else next = 0;
+}
 void recomp_hook_uc_items_reset(Cpu *c) {
 	uint32_t n = RD32(c->r[0] + 0xeac);
 	if (n > uc_items_peak) uc_items_peak = n;
 	uc_menu_scan();   /* (once a frame, the menus' too: the renderer runs under them) */
+	uc_lua_exec(c);
 }
 /* ---- Uncharted's menus by the pad and the keyboard (ui/menunav.h). Its menus are touch only: no button moves through
  * them. What a touch can reach is one router's table (fn_8125bc2c's, 0x1c an entry, +4 the widget; found through the UI
@@ -1328,6 +1379,17 @@ void recomp_ihook_uc_look_velocity(Cpu *c, int reg) {
 	float vx = uc_mx * k, vy = uc_my * k; uint32_t bx, by; memcpy(&bx, &vx, 4); memcpy(&by, &vy, 4);
 	uint32_t cam = c->r[0];
 	WR32(cam + 0x160, bx); WR32(cam + 0x164, by);
+	if (getenv("RECOMP_YAW_DIAG")) {   /* once a second: the mouse counts this camera got and how far it turned (yaw from its matrix's first row) */
+		static uint32_t last_cam; static float counts, yaw0; static int frames;
+		uint32_t a = RD32(cam + 0x40), b = RD32(cam + 0x48); float m00, m02; memcpy(&m00, &a, 4); memcpy(&m02, &b, 4);
+		const float yaw = atan2f(m02, m00);
+		if (cam != last_cam) { last_cam = cam; counts = 0; yaw0 = yaw; frames = 0; }
+		counts += uc_mx;
+		if (++frames >= 30 && counts != 0) {
+			float turn = (yaw - yaw0) * 57.29578f; if (turn > 180) turn -= 360; if (turn < -180) turn += 360;
+			fprintf(stderr, "uc aim diag: cam %#x vt %#x: %.0f counts turned %.2f deg (%.4f deg a count, sens %.2f)\n", cam, RD32(cam), counts, turn, turn / counts, window_mouse_sens());
+			counts = 0; yaw0 = yaw; frames = 0;
+		}
+	}
 	uc_mx = uc_my = 0; uc_age = 0;
-	if (getenv("RECOMP_YAW_DIAG")) { static int n; if (n++ % 20 == 0) fprintf(stderr, "uc_look_velocity: cam %#x v %.4f %.4f\n", cam, vx, vy); }
 }

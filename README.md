@@ -49,7 +49,32 @@ yet. See [Known issues](#known-issues).
 4. Press **Play**. In the game, F1 opens the menu with every setting and control.
 
 The game's language, text and voices, is in the launcher's Settings, Game: the US copy has English, French and
-Spanish; the European one English (UK), French, German, Italian and Dutch. Automatic follows Windows' language.
+Spanish; the European PCSF00012 English (UK), French, German, Italian and Dutch; the European PCSF00001 English (UK),
+Spanish, Portuguese, Russian, Polish, Finnish, Swedish, Danish and Norwegian (its version 1.00: the update 1.03 is not
+supported). Automatic follows Windows' language.
+
+### Where your files are
+
+Your saves (`saves`) and the logs (`logs`) are in **`Documents\abyssport`**; the launcher's About page opens both.
+Updates and uninstalling never touch them. To keep them next to `abyssport.exe` instead (a USB stick, say), create an
+empty file named `portable.txt` there before you play. Up to 0.1.2 the saves were inside the game's folder
+(`game\library\decrypted\PCSA00029\recomp\fs\savedata0`): the first start of 0.1.3 copies them to
+`Documents\abyssport\saves`, checks the copy and leaves the old ones where they were.
+
+Next to `abyssport.exe` are only `README.txt`, `docs` (this guide, the changelog, the controls, the licences),
+`files` (what the launcher uses: Python, the compiler, the runtime) and `game` (the game made from your copy).
+
+### Updating
+
+The game already made and your saves are kept; the launcher only compiles the game again, a few minutes.
+
+- **Installer**: run the new one over the old version. It removes the old version's files this one no longer uses.
+- **Zip**: its top folder is named after the version (`abyssport-0.1.3`). Copy what is inside it into your old folder,
+  the one with `game` in it, replacing the files; a new folder on its own has no game and would make it again
+  (15 minutes). The folders up to 0.1.2 kept beside
+  `abyssport.exe` (`python`, `toolchain`, `runtime`, `tools`, `art`, `fonts`, `licenses`, `source`) are removed by
+  the launcher at its next start. Never delete `game`.
+- **RecompLauncher**: it updates abyssport and removes the old files by itself.
 
 ## Screenshots
 
@@ -145,15 +170,20 @@ the next start, which "Back to the launcher" makes one click away.
 
 - **Prepare stops with an error**: check that the copy is the US release PCSA00029 or the European PCSF00012, at version 1.00, that it has
   `sce_sys/package/work.bin`, and that the firmware file is `PSVUPDAT.PUP` of system update 3.74. A second run picks
-  up the files already compiled.
-- **The game crashes or stops**: what it prints goes to `abyss.log`, in the `logs` folder beside the game's files
-  (`game\library\decrypted\PCSA00029\recomp\logs`); the run before stays as `abyss-previous.log`. The launcher's
+  up the files already compiled. From 0.1.3 the launcher says at once when the folder chosen is not the game (an
+  archive still packed, or the folder that holds the game's) or has no licence.
+- **The game closes at once after its folder was moved**: from 0.1.3 the launcher finds the game's files again by
+  itself; with 0.1.2, choose your copy and firmware again and press Prepare.
+- **The game crashes or stops**: what it prints goes to `abyss.log`, in `Documents\abyssport\logs` (with 0.1.2 and
+  before: `game\library\decrypted\PCSA00029\recomp\logs`); the run before stays as `abyss-previous.log`. The launcher's
   About page opens the folder (Logs, Open the folder). Attach the log to a bug report, and press F5 just before the
   problem if you can: it writes a marker in the log. After a crash the launcher makes `abyss-crash-report.zip` (the
   log and a dump of the crash) and offers **Report the crash**: it opens a new GitHub issue with the crash filled in,
   and the folder with the zip to attach. Nothing is sent by itself. The dump leaves out the paths of the files it
   lists, but the log may hold your Windows user name in a path: look before you attach it.
 - **The game is not smooth**: choose the Original style, a lower internal resolution, or 30 frames per second.
+  From 0.1.3 the game presents with vsync; if it runs worse than with 0.1.2, start it with the environment variable
+  `RECOMP_PRESENT_MODE=mailbox` (0.1.2's way) and say so in a report.
 
 ## Building from source
 

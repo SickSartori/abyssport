@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.1.3 (2026-12-04)
+
+### Added
+
+- **The game's own debug menu**, a switch in Settings, Game (off by default): the main menu then has the developers'
+  entries, Unlock All Chapters among them. It is the change the published patch for version 1.03 makes, found in
+  1.00 by the same name (the Lua function IsFinalRelease): asked for in issue 2. It needs the game's code made by
+  0.1.3: with a game made before, the switch says to choose your copy again (Change copy) and press Prepare.
+  RecompLauncher makes the game again by itself on this update.
+- **PCSF00001's languages** (issue 1): the other European release, whose 1.00 code is the same, plays in English (UK),
+  Spanish, Portuguese, Russian, Polish, Finnish, Swedish, Danish or Norwegian, chosen in Settings, Game or by Windows'
+  language; until now its own languages weren't offered and it played in English. Its update 1.03 is not supported.
+- **Skip the intro**, a switch in Settings, Game (off by default): the game starts at its title screen, without what
+  comes before it. It is the change the published patch for version 1.03 makes, done in 1.00. Like the
+  debug menu it needs the game's code made by 0.1.3.
+
+### Changed
+
+- **Your saves and logs are in `Documents\abyssport`**, as mc3port's: `saves` and `logs`, opened from the launcher's
+  About page, and kept by updates and uninstalling. They were deep inside the game's folder, where RecompLauncher's
+  reports could not find the log (it looks a few folders down at most). The first start copies 0.1.2's saves there,
+  compares the copy file by file and leaves the old ones in place; if the copy fails the game keeps using them. A
+  `portable.txt` next to `abyssport.exe` keeps saves and logs there instead. The first lines of `abyss.log` say where
+  they are.
+- **The controller in the launcher** at times did nothing until the window was clicked: when another program opened it
+  and Windows didn't give it the focus, its input was dropped. It now works without the focus, and coming back from
+  the game the launcher has the keyboard again (the arrow keys did nothing until a click). Likely causes, not seen
+  happen in a test.
+- **A tidier folder**: next to `abyssport.exe` are only `README.txt` (new: start, files, updating), `recomplauncher.json`,
+  `docs` (the guide, the changelog, the controls, the licences and the source) and `files` (Python, the compiler, the
+  runtime and the launcher's pictures). The installer removes the old folders on update; with the zip, copy what is
+  inside its `abyssport-0.1.3` folder over the old folder (the one with `game`), and the launcher removes them at its
+  next start. RecompLauncher's setup step runs from `files`.
+- **RecompLauncher asks for your copy and the system update as two named inputs**, the way its guide now writes them
+  (the old `game` field is deprecated). A missing system update file is shown on its own row, with the reason, to be
+  chosen again. Updating from 0.1.2 still finds the system update where RecompLauncher put it before.
+- **The log names the graphics driver's version** on its `gpu:` line, beside the card: the reports of a broken
+  picture on Radeon RX 400 and RX 500 cards came without it.
+
+### Fixed
+
+- **The game after its folder was moved or renamed**: Play was offered, the game showed its window for a moment and
+  closed, and it came back in English. The link the game reads its files through kept the folder's old path; the
+  launcher now makes it again where the files are (issue 8).
+- **The in-game menu with a controller plugged in during play**: opened with Select+Start it only closed again; the pad
+  connected after the game started was unknown to it.
+- **Swipes with a controller**: when the game asks for a swipe (a fist fight's arrows, a climb's), a flick of the
+  right stick that way now makes it, as the Controls page says; it only turned the camera. With the mouse captured,
+  a drag with the left button does (issue 7). Not yet tried in a fight: the log says each time it opens.
+- **Frame rate drops on some NVIDIA cards**: from a steady 60 fps to 15-40 until the game was paused or minimised.
+  The game now presents with vsync (FIFO) on every card, as it already did where mailbox was missing;
+  `RECOMP_PRESENT_MODE=mailbox` brings the old way back (issue 5). With vsync the window's loop no longer spins
+  between frames: on some PCs it went round hundreds of times a second and took a CPU core for nothing.
+  With mailbox the wait for the next swapchain image no longer holds the renderer's lock, which on NVIDIA kept the
+  game's thread waiting most of the time (found by Mevlock in issue 5); vsync stays the default for now.
+- **The folder chosen as your copy** is looked at before Prepare starts work on it: a folder that is not the game
+  (an archive still packed, the wrong folder) or an encrypted copy without its licence, `sce_sys/package/work.bin`,
+  is said so at once, in the launcher's language. The game's folder one level inside the one chosen is taken by
+  itself (issue 3).
+- **The swipe arrow's trail** (the machete in the bamboo, issue 6): only the yellow arrowhead showed, moving on its
+  own. The trail is many soft dots the game adds up in a mask, each reading what the ones before it left; on the GPU
+  they all read the mask as it was before the draw, so they didn't add up and the trail stayed below what shows. Such
+  dots are now drawn one at a time. Found and tried on NVIDIA with Vulkan.
+
 ## 0.1.2 (2026-11-26)
 
 ### Added

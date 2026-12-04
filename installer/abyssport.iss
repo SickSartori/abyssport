@@ -1,8 +1,8 @@
 ; Inno Setup 6.6+ script for abyssport. Built by tools/make_package.py:
 ;   ISCC /DAppVersion=<x.y.z> /DSourceDir=<dist/abyssport-x.y.z> /DOutputDir=dist installer\abyssport.iss
 ; Installs for the current user (no administrator rights): the launcher makes the game beside itself, in {app}\game,
-; and needs to write there. That folder (the game made from the player's copy, about 4 GB, and the saved games in it)
-; is not Setup's: uninstalling leaves it.
+; and needs to write there. That folder (the game made from the player's copy, about 4 GB, and 0.1.2's saved games in
+; it) is not Setup's: uninstalling leaves it. The player's saves and logs are in Documents\abyssport from 0.1.3.
 ;
 ; No [Code] section, as in mc3port's script: with one, antivirus heuristics took that installer for malware. So the
 ; copy of the game and the firmware file are asked for by the launcher on its first start, not here.
@@ -61,8 +61,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Messages]
-english.WelcomeLabel2=This will install [name/ver], an unofficial native Windows port of Uncharted: Golden Abyss (PS Vita).%n%nNo game files are included. On its first start the launcher asks for your own copy of the game (the PCSA00029 folder copied off your console) and the firmware file PSVUPDAT.PUP (3.74), and makes the game on this PC: once only, about 15 minutes and 9 GB of free space.%n%nThe game it makes and your saved games stay in the installation folder when you update or uninstall.%n%nPrivacy: abyssport collects no personal data. The only connection it makes on its own is the update check, which asks GitHub for the latest release when the launcher opens; the launcher's settings turn it off.
-italian.WelcomeLabel2=Verrà installato [name/ver], un port nativo non ufficiale per Windows di Uncharted: L'abisso d'oro (PS Vita).%n%nNessun file del gioco è incluso. Al primo avvio il launcher chiede la tua copia del gioco (la cartella PCSA00029 copiata dalla console) e il file del firmware PSVUPDAT.PUP (3.74), e prepara il gioco su questo PC: una volta sola, circa 15 minuti e 9 GB di spazio libero.%n%nIl gioco preparato e i tuoi salvataggi restano nella cartella di installazione quando aggiorni o disinstalli.%n%nPrivacy: abyssport non raccoglie dati personali. L'unica connessione che fa da solo è il controllo degli aggiornamenti, che chiede a GitHub l'ultima versione quando si apre il launcher; si spegne dalle impostazioni del launcher.
+english.WelcomeLabel2=This will install [name/ver], an unofficial native Windows port of Uncharted: Golden Abyss (PS Vita).%n%nNo game files are included. On its first start the launcher asks for your own copy of the game (the PCSA00029 folder copied off your console) and the firmware file PSVUPDAT.PUP (3.74), and makes the game on this PC: once only, about 15 minutes and 9 GB of free space.%n%nYour saved games and logs are in Documents\abyssport; the game it makes stays in the installation folder. Updating or uninstalling leaves both.%n%nPrivacy: abyssport collects no personal data. The only connection it makes on its own is the update check, which asks GitHub for the latest release when the launcher opens; the launcher's settings turn it off.
+italian.WelcomeLabel2=Verrà installato [name/ver], un port nativo non ufficiale per Windows di Uncharted: L'abisso d'oro (PS Vita).%n%nNessun file del gioco è incluso. Al primo avvio il launcher chiede la tua copia del gioco (la cartella PCSA00029 copiata dalla console) e il file del firmware PSVUPDAT.PUP (3.74), e prepara il gioco su questo PC: una volta sola, circa 15 minuti e 9 GB di spazio libero.%n%nI tuoi salvataggi e i log sono in Documenti\abyssport; il gioco preparato resta nella cartella di installazione. Aggiornare o disinstallare non li tocca.%n%nPrivacy: abyssport non raccoglie dati personali. L'unica connessione che fa da solo è il controllo degli aggiornamenti, che chiede a GitHub l'ultima versione quando si apre il launcher; si spegne dalle impostazioni del launcher.
 
 [CustomMessages]
 english.DesktopShortcut=Create a desktop shortcut
@@ -74,6 +74,23 @@ italian.StartNow=Avvia abyssport e prepara il gioco
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"
+
+[InstallDelete]
+; 0.1.2 and before kept the tools beside the launcher; from 0.1.3 they are in {app}\files. The old copies go on an
+; update (about 5,700 files nothing reads any more). Never {app}\game: the game made and the old saves are in it.
+Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\toolchain"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\art"
+Type: filesandordirs; Name: "{app}\fonts"
+Type: files; Name: "{app}\shaders.txt"
+; and the documents, now in {app}\docs as mc3port's
+Type: filesandordirs; Name: "{app}\licenses"
+Type: filesandordirs; Name: "{app}\source"
+Type: files; Name: "{app}\README.md"
+Type: files; Name: "{app}\CHANGELOG.md"
+Type: files; Name: "{app}\THIRD_PARTY.md"
 
 [Files]
 ; Everything the package holds: the launcher, the runtime, the tools, Python, the compiler, the documents and the

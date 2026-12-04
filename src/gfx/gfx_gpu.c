@@ -397,7 +397,11 @@ void *gfx_gpu_create_device(void) {
 #ifdef RECOMP_MTL_ARCHIVE
 	if (d && (SDL_GetGPUShaderFormats(d) & SDL_GPU_SHADERFORMAT_METALLIB) && msl_cache_dir() && !msl_salt()) mtl_archive_on = mtl_archive_open(msl_cache_dir(), msl_lib_store);
 #endif
-	if (d) fprintf(stderr, "    gpu: %s device %s%s\n", SDL_GetGPUDeviceDriver(d), SDL_GetStringProperty(SDL_GetGPUDeviceProperties(d), SDL_PROP_GPU_DEVICE_NAME_STRING, "?"), vk_fragment_stores ? " (robustBufferAccess, fragmentStoresAndAtomics on)" : "");
+	if (d) {   /* the driver's version too: the reports of a broken picture (Radeon RX 500) came without it */
+		SDL_PropertiesID dp = SDL_GetGPUDeviceProperties(d);
+		const char *drv = SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "?"));
+		fprintf(stderr, "    gpu: %s device %s, driver %s%s\n", SDL_GetGPUDeviceDriver(d), SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_NAME_STRING, "?"), drv, vk_fragment_stores ? " (robustBufferAccess, fragmentStoresAndAtomics on)" : "");
+	}
 	return d;
 }
 /* D24_UNORM_S8_UINT isn't supported on Metal/Apple Silicon (no 24-bit depth format at all there);
@@ -5605,6 +5609,15 @@ void gfx_gpu_draw(const GfxDraw *d) {
 	const UsseProgram *vp = usse_get(d->vprog), *fp = usse_get(d->fprog);
 	const UsseVertexLayout *vl = usse_vertex_layout(vp);
 	const UsseFragLayout *fl = usse_fragment_layout(fp);
+	/* points whose fragment program reads the target's colour, in fetch mode 1 (the copy): one draw a point, so each
+	 * reads what the ones before it left, as on the hardware. As one draw every sprite read the pre-draw copy and the
+	 * overlapping ones didn't add up: Uncharted's swipe trail (fprog 0x1f1a7a88) accumulates its blobs into a 480x480
+	 * mask that way, and only the arrowhead (one point) showed (issue 6) */
+	if (g_points_draw && d->count > 1 && fl && fl->frag_color_used && fetch_mode() == 1) {
+		GfxDraw one = *d; one.count = 1;
+		for (uint32_t i = 0; i < d->count; i++) { one.indices = d->indices + i * (d->index_format ? 4u : 2u); gfx_gpu_draw(&one); }
+		return;
+	}
 
 	/* secondary programs run on the CPU regardless of backend (see usse_spirv.h): this resolves
 	 * dependent-sampler texture-unit assignment too, which the translator needs up front */
