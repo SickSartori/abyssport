@@ -33,6 +33,8 @@
 - **RecompLauncher asks for your copy and the system update as two named inputs**, the way its guide now writes them
   (the old `game` field is deprecated). A missing system update file is shown on its own row, with the reason, to be
   chosen again. Updating from 0.1.2 still finds the system update where RecompLauncher put it before.
+- **The log names the graphics driver's version** on its `gpu:` line, beside the card: the reports of a broken
+  picture on Radeon RX 400 and RX 500 cards came without it.
 
 ### Fixed
 
