@@ -38,6 +38,7 @@
 #include "metrics.h"
 #include "settings.h"
 #include "ssao.h"
+#include "vfetch.h"
 #ifdef RECOMP_MTL_ARCHIVE
 #include "mtl_archive.h"   /* this machine's archive of Metal's compiles (macOS) */
 #endif
@@ -372,6 +373,7 @@ static SDL_GPUDevice *gpu(void) { return (SDL_GPUDevice *)window_gpu_device(); }
  * VK_ERROR_DEVICE_LOST: Killzone crashed, Unit 13 froze, 2026-10-23). A device without the features is made without them,
  * the tests then off. */
 static int vk_fragment_stores;   /* a Vulkan device with fragmentStoresAndAtomics */
+static int cpu_vfetch;           /* every draw's vertices packed on the CPU (vfetch.h, vf_plan) */
 void *gfx_gpu_create_device(void) {
 	SDL_GPUDevice *d = 0;
 #ifndef __APPLE__   /* (on Apple, Metal: SDL could otherwise find MoltenVK) */
@@ -401,6 +403,8 @@ void *gfx_gpu_create_device(void) {
 		SDL_PropertiesID dp = SDL_GetGPUDeviceProperties(d);
 		const char *drv = SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "?"));
 		fprintf(stderr, "    gpu: %s device %s, driver %s%s\n", SDL_GetGPUDeviceDriver(d), SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_NAME_STRING, "?"), drv, vk_fragment_stores ? " (robustBufferAccess, fragmentStoresAndAtomics on)" : "");
+		cpu_vfetch = vfetch_on_cpu(getenv("RECOMP_GPU_CPU_VFETCH"), drv);
+		if (cpu_vfetch) fprintf(stderr, "    gpu: vertices packed on the CPU (%s)\n", getenv("RECOMP_GPU_CPU_VFETCH") ? "RECOMP_GPU_CPU_VFETCH" : "this driver's shader compiler breaks the shader that reads them");
 	}
 	return d;
 }
@@ -4680,9 +4684,8 @@ static void soft_fallback(const GfxDraw *d, const char *why) {
  * and re-emitted the triangles as rebased 32-bit indices. The plan is the packer's own (gfx_vertex_packer_init's
  * GfxPackAttr list, slot by slot), so the shader builds the same words; a layout the packer calls `slow`, a draw whose copies
  * would exceed VF_MAX_BYTES or run past guest memory, or a sparse index range (the records are the cheaper upload) keeps
- * the packer and the PA-record shader variant. RECOMP_GPU_CPU_VFETCH=1: every draw on the packer, as before. Decided before
+ * the packer and the PA-record shader variant. RECOMP_GPU_CPU_VFETCH=1, or a driver known to need it (vfetch.h): every draw on the packer. Decided before
  * the vertex shader is looked up: the plan's hash is part of its key (ShaderEntry.layout_hash). */
-static int cpu_vfetch(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_GPU_CPU_VFETCH") != 0; return v; }
 #define VF_MAX_BYTES (8u << 20)
 typedef struct {
 	int gpu;                        /* 1: the streams go up raw, the shader fetches (vf/hash name its variant) */
@@ -4701,7 +4704,7 @@ static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPla
 	if (d->index_format) for (uint32_t i = 0; i < n; i++) { uint32_t ix; memcpy(&ix, ib + 4 * i, 4); if (ix < lo) lo = ix; if (ix > hi) hi = ix; }
 	else for (uint32_t i = 0; i < n; i++) { uint16_t ix; memcpy(&ix, ib + 2 * i, 2); if (ix < lo) lo = ix; if (ix > hi) hi = ix; }
 	p->lo = lo; p->hi = hi;
-	if (cpu_vfetch() || !p->ntri || g_points_draw) return;
+	if (cpu_vfetch || !p->ntri || g_points_draw) return;
 	GfxVertexPacker pk; gfx_vertex_packer_init(&pk, d, vl, npa);
 	if (pk.slow) return;
 	UsseVfLayout *vf = &p->vf; int j = 0;   /* the packer's plan, attribute by attribute, plus the stream each one reads (its j-th slotted attribute) */
@@ -4967,7 +4970,7 @@ static int parse_vf(const char *s, Recipe *r) {
 		s += k;
 	}
 	if (*s) return 0;
-	vf->n = n; vf->npa = npa; vf->index_reg = ir; vf->instance_reg = inr; r->has_vf = 1;
+	vf->n = n; vf->npa = npa; vf->index_reg = ir; vf->instance_reg = inr; r->has_vf = !cpu_vfetch;   /* (packed on the CPU, its draws want the shader without the fetch: that one is built) */
 	return 1;
 }
 static int parse_shader(char *line, Recipe *r) {   /* "S <id> <text>": 0 if malformed or its id isn't its text's */

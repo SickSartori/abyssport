@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(abyssport VERSION 0.1.3 LANGUAGES C CXX RC)
+project(abyssport VERSION 0.1.4 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -176,6 +176,7 @@ set_property(SOURCE src/media/video.c APPEND PROPERTY COMPILE_DEFINITIONS RECOMP
 target_link_libraries(abyssrt PUBLIC atrac9 imgui zlibstatic SDL3::SDL3-static
     "${ffmpeg_SOURCE_DIR}/lib/libavcodec.dll.a" "${ffmpeg_SOURCE_DIR}/lib/libavutil.dll.a"
     pthread winmm ws2_32 bcrypt)
+enable_testing()
 if(ABYSS_GAME_SOURCES)
 # The program: the game's code linked to the runtime, as tools/build_game.py links it on the player's PC.
 add_executable(abyss)
@@ -188,13 +189,17 @@ add_custom_command(TARGET abyss POST_BUILD
 
 # The check: the game starts and draws its first frames -- headless, on the software renderer, which is the reference
 # (81009ffc: module_start of 1.00). The game loads its front end first.
-enable_testing()
 add_test(NAME abyss_first_frames COMMAND abyss game.img 81009ffc 100000000000 WORKING_DIRECTORY "${ABYSS_RECOMP_DIR}")
 set_tests_properties(abyss_first_frames PROPERTIES
     ENVIRONMENT "RECOMP_MODULES=libc.img,libgxm_es4.img,libgpu_es4.img,libfios2.img,libscemp4.img;RECOMP_GFX=soft;RECOMP_SHADERS=interp;RECOMP_NO_MSPACE=1;RECOMP_SRGB=1;RECOMP_TITLE=PCSA00029;RECOMP_HEADLESS=1;RECOMP_FS=fs;RECOMP_LOG=0;RECOMP_SHOT=3;RECOMP_SHOT_LAST=3"
     PASS_REGULAR_EXPRESSION "frame 3 shot: the last one asked for"
     TIMEOUT 300)
 endif()
+
+# Which drivers get their vertices packed on the CPU.
+add_executable(vfetch_test tests/vfetch_test.c)
+target_include_directories(vfetch_test PRIVATE src/gfx)
+add_test(NAME vfetch COMMAND vfetch_test)
 
 # The launcher: the first screen (the game ready or not, settings, controls, how the console's touch and tilt are
 # played on a PC); Play starts abyss. In the look of mc3port's and sm2port's launchers, on SDL3. A window program:
