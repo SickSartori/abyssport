@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4
+
+### Fixed
+
+- **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10 and 15): their driver's shader
+  compiler breaks the shader that reads the game's vertices, so on that compiler the processor now prepares them, as
+  `RECOMP_GPU_CPU_VFETCH=1` did by hand. The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off.
+  Two players with an RX 470 and an RX 550 got the picture back with that switch; the automatic choice itself has not
+  been tried on a Radeon yet. It costs some processor time: about 2 ms a frame in chapter 2 on a laptop.
+- **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
+  update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
+
 ## 0.1.3 (2026-12-04)
 
 ### Added
