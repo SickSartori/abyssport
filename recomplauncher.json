@@ -15,7 +15,7 @@
       "id": "firmware",
       "role": "other",
       "label": "The PS Vita system update 3.74 (PSVUPDAT.PUP, from Sony's PS Vita system software page)",
-      "formats": [{ "type": "file", "extensions": ["PUP", "pup"] }]
+      "formats": [{ "type": "file", "extensions": ["pup"] }]
     }
   ],
   "prepare": {
