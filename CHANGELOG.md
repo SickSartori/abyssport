@@ -9,6 +9,11 @@
   `RECOMP_GPU_CPU_VFETCH=1` did by hand. The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off.
   Two players with an RX 470 and an RX 550 got the picture back with that switch; the automatic choice itself has not
   been tried on a Radeon yet. It costs some processor time: about 2 ms a frame in chapter 2 on a laptop.
+- **Drake couldn't cross the log in chapter 11** with the keyboard or a controller without a gyro (issue 26): he stopped
+  on it, or turned around near its end again and again. Left and right were kept from the game on every beam, as they
+  tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt
+  only while there is a balance to keep, and Drake walks as on the Vita on the rest of a beam; a key or stick still held
+  as the balance ends does nothing until it is let go.
 - **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
   update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
 

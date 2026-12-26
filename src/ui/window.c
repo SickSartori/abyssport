@@ -127,12 +127,14 @@ static volatile uint64_t raw_taken_us;     /* when a raw-look hook last took the
  * back from the game there (window_input). The mouse stays the look. A gyro pad in hand tilts itself. */
 static volatile uint64_t tilt_tick_ns;     /* the game's last tilt-section tick (window_tilt_tick, any thread; SDL_GetTicksNS) */
 static int tilt_section;                   /* in a tilt section: a tick within the last 0.25 s (this thread, each frame) */
+static volatile uint64_t beam_tick_ns;     /* the game's last tick on a beam with no balance to keep: left/right walks there */
+static int tilt_x;                         /* left/right is the tilt's: all through a section, and on the beam after it until let go (what leaned Drake must not turn him around) */
 static volatile int tilt_kind;             /* what the section is (window_tilt_tick): 1 a balance beam, 2 a slide -- the toast's wording */
 static float tilt;                         /* radians, positive = the right side down */
 #define TILT_MAX 0.70f                     /* ~40 degrees either way */
 /* the game is in a tilt section this frame (a hook on the section's per-frame update, hooks.c): the section lasts
- * while these keep coming and lapses 0.25 s after the last (a paused game stops them too) */
-void window_tilt_tick(int kind) { tilt_kind = kind; __atomic_store_n(&tilt_tick_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED); }
+ * while these keep coming and lapses 0.25 s after the last (a paused game stops them too). kind 0: on a beam, only walking */
+void window_tilt_tick(int kind) { if (kind) tilt_kind = kind; __atomic_store_n(kind ? &tilt_tick_ns : &beam_tick_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED); }
 enum { KB_MOVE_UP, KB_MOVE_DOWN, KB_MOVE_LEFT, KB_MOVE_RIGHT };   /* the first four bindings: the left stick */
 typedef struct { const char *key, *label, *def; uint32_t bit; SDL_Keycode kc; int held; } KbBind;
 static KbBind kb_binds[] = {
@@ -177,6 +179,7 @@ static void tilt_section_update(void) {
 		overlay_toast_titled(title, msg, 5.0);
 	}
 	tilt_section = on;
+	tilt_x = on || (tilt_x && abs(sticks[0] - 128) > 15 && SDL_GetTicksNS() - __atomic_load_n(&beam_tick_ns, __ATOMIC_RELAXED) < 250000000ull);
 }
 /* A game hook's word that the game shows a touch prompt (Uncharted: a gesture prompt waiting for its touch, hooks.c
  * uc_gesture_update): a toast says how to touch with what is in use as the prompt appears, three times a run */
@@ -934,7 +937,7 @@ void window_input(uint32_t *b, uint8_t s[4]) {
 	if (cur_mode && !touchpad_active()) s[0] = s[1] = s[2] = s[3] = 128;
 	if (gesture_wanted()) s[2] = s[3] = 128;   /* a gesture window: the right stick flicks a swipe (window_touch_gesture_hint) */
 	if (twist_wanted() && !kbm_on) s[0] = s[1] = s[2] = s[3] = 128;   /* a twist: the sticks are its fingers (window_touch_twist_hint) */
-	if (tilt_section && (kbm_on || !pad_gyro)) s[0] = 128;   /* a tilt section: left/right is the tilt (A / D, a gyro-less pad's stick), not a step or a steer */
+	if (tilt_x && (kbm_on || !pad_gyro)) s[0] = 128;   /* a tilt section: left/right is the tilt (A / D, a gyro-less pad's stick), not a step or a steer */
 }
 /* a PS TV's pad (display.c: the "2" reads of port 1): the handheld's L and R are its L1 and R1, as a PS TV gives them to a
  * game that never asks; the other shoulder pair is its L2 and R2, and the stick clicks are there */

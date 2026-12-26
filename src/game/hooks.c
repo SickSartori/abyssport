@@ -624,8 +624,15 @@ static double view_distance(void) {
  * balances and not otherwise (F9 count windows on the Mac, 2026-10-16: 34 of 34 frames on a beam, 29 of 291 across
  * stepping off, where slot 6 ran once). The game makes no motion call of its own at a beam (no sceMotionReset; its
  * sampling is on from boot), so this is the trigger: each call keeps the tilt section on for a moment -- the mouse
- * or trackpad tilts, a toast says how -- and it lapses a quarter second after the last. */
-void recomp_hook_uc_balance_tick(Cpu *c) { (void)c; extern void window_tilt_tick(int kind); window_tilt_tick(1); }
+ * or trackpad tilts, a toast says how -- and it lapses a quarter second after the last.
+ * Only while there is a balance to keep, the controller's state at +0x80: 3 is the balance itself (fn_81155d4c adds the
+ * tilt to his lean in no other), 2 the way into it. In 1 Drake just walks, by the stick: on chapter 11's log, seen from
+ * its side, left and right are the way along it, and without them down alone turned him around near the end (issue 26). */
+void recomp_hook_uc_balance_tick(Cpu *c) {
+	extern void window_tilt_tick(int kind);
+	const uint32_t state = RD32(c->r[0] + 0x80);
+	window_tilt_tick(state == 2 || state == 3);
+}
 /* ... and the river slide, steered the same way: cMudLugeController (RTTI N6BSGame18cMudLugeControllerE, vtable
  * 0x818c9cd0), the same move-controller base -- its slot 3, fn_811e1016, ran on every frame of a 3218-frame count
  * window down the slide (the canoe's and the balance's slot 3: none) */
