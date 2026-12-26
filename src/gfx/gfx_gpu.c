@@ -1047,7 +1047,7 @@ typedef struct { uint32_t addr, format, width, height; int layout; int stale, bc
  * frame thrashed it -- least-recently-used order evicts exactly what the next frame needs first, so the same 277 textures
  * were decoded and uploaded as new again every frame (250-435 a frame, 47-84 ms; 20-44 fps for 40 s, 2026-10-20). A
  * session's textures came to ~850 MB at most if all were kept. tex_index: the slot last found for an (address, format,
- * size) hash, checked against the entry on use -- a bind no longer scans the table. */
+ * size, mip count) hash, checked against the entry on use -- a bind no longer scans the table. */
 #define MAXTEX 4096
 static TexEntry textures[MAXTEX]; static int ntextures; static uint64_t tex_clock, tex_bytes;
 #define TEX_INDEX 16384
@@ -1129,7 +1129,7 @@ static void views_release_samplers(void);   /* below, with the views */
 static void tex_release_samplers(TexEntry *e) {
 	for (int a = 0; a < 4; a++) for (int b = 0; b < 2; b++) for (int c = 0; c < 3; c++) for (int d = 0; d < 3; d++) if (e->samp[a][b][c][d]) { SDL_ReleaseGPUSampler(gpu(), e->samp[a][b][c][d]); e->samp[a][b][c][d] = 0; }
 }
-/* (address, format, width, height) cache: re-decodes/re-uploads when the guest overwrites a
+/* (address, format, width, height, mip count) cache: re-decodes/re-uploads when the guest overwrites a
  * texture's bytes in place (see get_texture's change detection) or its layout changes */
 /* a texture decoded from memory a GPU target has since been downloaded over: decode it again */
 static void textures_invalidate(uint32_t lo, uint32_t hi) {
@@ -1346,7 +1346,7 @@ static void upload_texture(TexEntry *e, const GfxTexture *t) {
 	}
 	SDL_GPUTextureFormat bc = e->glyph ? SDL_GPU_TEXTUREFORMAT_INVALID : tex_bc_format(t, cube);
 	if (bc != SDL_GPU_TEXTUREFORMAT_INVALID) {
-		/* the cache re-uploads in place only for the same address/format/size, which makes the same
+		/* the cache re-uploads in place only for the same address/format/size/mip count, which makes the same
 		 * decision -- unless creating the BC object failed the first time and the entry went RGBA */
 		if (e->tex && !e->bc) goto decode;
 		if (!e->tex) {
@@ -1509,11 +1509,14 @@ static void tex_policy(TexEntry *e, uint32_t changed) {
 }
 static TexEntry *get_texture(const GfxTexture *t) {
 	uint64_t th0 = us_now();
-	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on();
+	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on(), lv = layout == 3 ? gfx_texture_cube_levels(t) : gfx_texture_levels(t);
 	n_tex_binds++;
-	TexEntry *e = 0;   /* one entry per (address, format, size): a layout change re-decodes it in place */
-	const unsigned key = tex_key(t);
-	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height)
+	/* one entry per (address, format, size, mip count): a layout change re-decodes it in place. The mip count is part of it
+	 * as the GPU texture has just the levels it was made with: memory reused for a texture with more of them wrote past
+	 * its last one and crashed (issue 21) -- and a cube's span is the same whatever its count, so the bytes don't tell */
+	TexEntry *e = 0;
+	const unsigned key = tex_key(t) ^ (unsigned)lv;
+	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height && (x)->levels == lv)
 	{ int hint = tex_index[key] - 1; if (hint >= 0 && hint < ntextures && TEX_MATCH(&textures[hint])) e = &textures[hint]; }
 	if (!e) for (int i = 0; i < ntextures; i++) { TexEntry *x = &textures[i]; if (TEX_MATCH(x)) { e = x; tex_index[key] = (uint16_t)(i + 1); break; } }
 	#undef TEX_MATCH
@@ -1555,7 +1558,7 @@ static TexEntry *get_texture(const GfxTexture *t) {
 	}
 	if (e) {   /* same slot, another layout or extent: re-decode in place */
 		if (trace_sync()) fprintf(stderr, "gpu trace: texture %#x fmt %#x %ux%u u%#x re-uploaded: its layout or extent changed\n", t->data, t->format, t->width, t->height, t->u_mode);
-		if (e->layout != layout && e->tex) { batch_retire(e->tex, "texture released"); SDL_ReleaseGPUTexture(gpu(), e->tex); e->tex = 0; }   /* a different layout needs a different texture object */
+		if (e->layout != layout && e->tex) { batch_retire(e->tex, "texture released"); SDL_ReleaseGPUTexture(gpu(), e->tex); e->tex = 0; e->bc = 0; }   /* a different layout needs a different texture object */
 		free(e->ph); e->ph = 0; e->stale = 0; n_tex_changed++;
 	}
 	TexEntry *moved = 0; uint64_t ch = 0;
@@ -1565,7 +1568,7 @@ static TexEntry *get_texture(const GfxTexture *t) {
 		 * block 43,712 bytes down), so a dozen BC textures a frame came back at new addresses with the same bytes and were
 		 * decoded and uploaded again as new. An entry holding exactly these bytes -- format, size, layout, mip count, span
 		 * and a hash of the whole span, as uploaded -- takes the new address instead: its GPU texture is already right. */
-		ch = hash_bytes(G(t->data), span); int lv = layout == 3 ? gfx_texture_cube_levels(t) : gfx_texture_levels(t);
+		ch = hash_bytes(G(t->data), span);
 		for (int i = 1; i < ntextures && !moved; i++) { TexEntry *x = &textures[i];
 			if (x->tex && x->chash == ch && x->span == span && x->format == t->format && x->width == t->width && x->height == t->height && x->layout == layout && x->levels == lv) moved = x; }
 		if (moved) {

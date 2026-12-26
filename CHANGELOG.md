@@ -14,8 +14,13 @@
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt
   only while there is a balance to keep, and Drake walks as on the Vita on the rest of a beam; a key or stick still held
   as the balance ends does nothing until it is let go.
-- **Crash reports say where the game crashed**: the lines under `== crash` were the report's own code, so the ones in
-  issues 21, 25 and 29 can't say why (those crashes are still open). They are now the crash's, the first one where it
+- **A crash in the middle of the game** (issue 21, after almost three hours of play): when the memory of a texture came
+  back with another of the same size and format but more mip levels, the port wrote those levels past the end of the
+  graphics card's copy, made for the first one (with fewer levels, the old ones stayed in use). Each number of levels
+  now has its own copy. Read in the player's crash report and forced here, where it crashed the same way; it was not
+  seen happen by itself.
+- **Crash reports say where the game crashed**: the lines under `== crash` began with the report's own code, and an issue
+  got little else, so the one in issue 29 doesn't say why (it is still open, and so is 25). They now begin where it
   happened, with the game's functions (`fn_811e1016`) and the thread. A thread that ran out of stack closed the game
   with nothing in the log: it is reported as well. The launcher writes the game's exit code at the end of `abyss.log`,
   whatever closed it.
