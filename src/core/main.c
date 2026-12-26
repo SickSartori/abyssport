@@ -336,7 +336,7 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 		 * guest's (fn_<address> frames, innermost first); the registers say what was called through */
 		fprintf(stderr, "  r0 %#x r1 %#x r2 %#x r3 %#x r4 %#x r5 %#x r6 %#x r7 %#x sp %#x\n",
 		        c->r[0], c->r[1], c->r[2], c->r[3], c->r[4], c->r[5], c->r[6], c->r[7], c->r[13]);
-		plat_backtrace(stderr);
+		plat_backtrace(stderr, 0);
 		{ extern void (*recomp_on_bad_call)(Cpu *, uint32_t); if (recomp_on_bad_call) recomp_on_bad_call(c, addr); }   /* a game's diagnostics (hooks.c) */
 		/* code the analysis missed (reached only through a pointer it never saw built, or the rest of a function it
 		 * cut short, branched to from the part it kept): recorded for analyze.py --seeds, which takes it as a
@@ -437,7 +437,7 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 			for (int i = 0; i < nd; i++) if (done[i] == name) seen = 1;
 			if (!seen && nd < 32) done[nd++] = name;
 			pthread_mutex_unlock(&host_lock);
-			if (!seen) { fprintf(stderr, "    import %s: first called from\n", name); plat_backtrace(stderr); }
+			if (!seen) { fprintf(stderr, "    import %s: first called from\n", name); plat_backtrace(stderr, 0); }
 		}
 	}
 	uint32_t wv[4]; watch_snap(wv);
@@ -624,12 +624,23 @@ static void *game(void *arg) {
 	exit(0);
 }
 
+/* the game's functions among a crash's frames (platform.h PlatGuestFn): recomp_lookup asked for every address, as it only
+ * goes from the guest's to the host's. Said in the log because abyss.exe is linked on each player's PC, so its offsets
+ * alone say little elsewhere. shortcut: the program's own functions only, a module's (libc.img) stay offsets */
+static void guest_functions(void *const *fn, uint32_t *guest, int n) {
+	for (uint32_t a = 0x81000000u; a < 0x82000000u; a += 2) {
+		const GuestFn g = recomp_lookup(a);
+		if (g) for (int i = 0; i < n; i++) if (fn[i] == (void *)g) guest[i] = a;
+	}
+}
 /* a crash in the native program (recompiled code or the host): the host stack and every guest
  * thread's last system call, then the default action (a core / the debugger) */
 static void on_crash(const char *what, void *addr) {   /* (platform.h: the default action follows) */
-	fprintf(stderr, "\n== crash: %s at host address %p (guest %#llx)\n", what, addr,
-	        (unsigned long long)((uint8_t *)addr - recomp_mem));
-	plat_backtrace(stderr);
+	char thread[32], guest[32] = ""; plat_thread_name(thread, sizeof thread);
+	const uint64_t at = (uint64_t)((uint8_t *)addr - recomp_mem);
+	if (at < 1ull << 32) snprintf(guest, sizeof guest, " (guest %#llx)", (unsigned long long)at);
+	fprintf(stderr, "\n== crash: %s%s%s%s\n", what, guest, *thread ? ", thread " : "", thread);
+	plat_backtrace(stderr, guest_functions);
 	summary_threads();
 }
 static void on_signal(int sig) {   /* a run stopped from outside still reports where it was */

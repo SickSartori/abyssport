@@ -74,13 +74,13 @@ inline std::string zip_of(const std::string* const* contents, const char* const*
     return zip;
 }
 
-// The crash in a few lines, for the issue: main.c's "== crash: ..." and the first return addresses under it.
+// The crash in a few lines, for the issue: main.c's "== crash: ..." and the first addresses under it, where it happened on top.
 inline std::string summary_of(const std::string& log) {
     const size_t start = log.find("== crash: ");
     if (start == std::string::npos) return {};
     std::string summary;
     size_t line = start;
-    for (int kept = 0; line < log.size() && kept < 6; ++kept) {
+    for (int kept = 0; line < log.size() && kept < 12; ++kept) {
         size_t end = log.find('\n', line);
         if (end == std::string::npos) end = log.size();
         std::string text = log.substr(line, end - line);

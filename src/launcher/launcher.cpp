@@ -1806,6 +1806,15 @@ void Launcher::start_game() {
     GetExitCodeProcess(process.hProcess, &exit_code);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    // In the log: an end no crash report catches (a fail-fast, the game stopped from outside) leaves its code at least.
+    log = CreateFileW((logs / "abyss.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log != INVALID_HANDLE_VALUE) {
+        char line[64];
+        const int length = std::snprintf(line, sizeof(line), "\n== the game ended: exit code %#lx\n", exit_code);
+        DWORD written = 0;
+        WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
+        CloseHandle(log);
+    }
     if (exit_code == 3) {  // the player quit the game, not back to the launcher: it closes as well
         done_ = true;
         return;

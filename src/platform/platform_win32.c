@@ -64,7 +64,7 @@ static LONG CALLBACK on_vectored(EXCEPTION_POINTERS *ep) {
  * Module paths are left out (they hold the user's name). dbghelp is loaded here, not linked: the game is linked on the
  * player's PC (tools/build_game.py) with its own list of libraries. */
 typedef BOOL (WINAPI *MiniDumpFn)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION, PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
-static void write_dump(EXCEPTION_POINTERS *ep) {
+static void write_dump(EXCEPTION_POINTERS *ep, DWORD thread) {
 	static volatile LONG written;
 	const wchar_t *path = _wgetenv(L"ABYSS_CRASH_DUMP");
 	if (!path || !*path || InterlockedExchange(&written, 1)) return;
@@ -73,26 +73,42 @@ static void write_dump(EXCEPTION_POINTERS *ep) {
 	if (!dump) return;
 	HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
 	if (file == INVALID_HANDLE_VALUE) return;
-	MINIDUMP_EXCEPTION_INFORMATION info = {GetCurrentThreadId(), ep, FALSE};
+	MINIDUMP_EXCEPTION_INFORMATION info = {thread, ep, FALSE};
 	const MINIDUMP_TYPE type = (MINIDUMP_TYPE)(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpFilterModulePaths);
 	BOOL ok = dump(GetCurrentProcess(), GetCurrentProcessId(), file, type, &info, 0, 0);
 	CloseHandle(file);
 	fprintf(stderr, ok ? "crash dump written\n" : "crash dump failed\n");
 }
+static EXCEPTION_POINTERS *crash;       /* the crash being reported, and its thread */
+static volatile LONG crash_thread;
+static DWORD WINAPI dump_main(void *p) { (void)p; write_dump(crash, (DWORD)crash_thread); return 0; }
 static LONG WINAPI on_unhandled(EXCEPTION_POINTERS *ep) {
-	DWORD code = ep->ExceptionRecord->ExceptionCode;
-	void *addr = code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2 ? (void *)ep->ExceptionRecord->ExceptionInformation[1] : ep->ExceptionRecord->ExceptionAddress;
+	const EXCEPTION_RECORD *r = ep->ExceptionRecord; const DWORD code = r->ExceptionCode, me = GetCurrentThreadId();
+	const DWORD first = (DWORD)InterlockedCompareExchange(&crash_thread, (LONG)me, 0);
+	if (first == me) { write_dump(crash, me); return EXCEPTION_CONTINUE_SEARCH; }   /* the report itself crashed (a broken stack): the dump at least */
+	if (first) Sleep(60000);   /* another thread is reporting its own crash, and ends the process: returning now would cut it short (not for ever: it may want a lock this one holds) */
+	crash = ep;
 	const char *what = code == EXCEPTION_ACCESS_VIOLATION ? "access violation" : code == EXCEPTION_ILLEGAL_INSTRUCTION ? "illegal instruction" :
 	                   code == EXCEPTION_STACK_OVERFLOW ? "stack overflow" : code == EXCEPTION_INT_DIVIDE_BY_ZERO ? "integer divide by zero" : "unhandled exception";
-	if (crash_fn) crash_fn(what, addr);
-	write_dump(ep);
+	const int access = code == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2;
+	void *addr = access ? (void *)r->ExceptionInformation[1] : r->ExceptionAddress;
+	char text[96]; int n = snprintf(text, sizeof text, "%s (%#lx)", what, code);
+	if (access) snprintf(text + n, sizeof text - n, " %s %p", r->ExceptionInformation[0] == 0 ? "reading" : r->ExceptionInformation[0] == 1 ? "writing" : "running", addr);
+	if (crash_fn) crash_fn(text, addr);
+	HANDLE t = code == EXCEPTION_STACK_OVERFLOW ? CreateThread(0, 0, dump_main, 0, 0, 0) : 0;   /* (dbghelp wants more stack than the guarantee below) */
+	if (t) WaitForSingleObject(t, 30000); else write_dump(ep, me);
 	return EXCEPTION_CONTINUE_SEARCH;   /* then the default: Windows Error Reporting, or the debugger */
 }
+/* Room to report a stack overflow, on every thread: without it the filter has no stack to run on and the game closes with
+ * nothing in the log. The main thread's is install()'s, any other's the loader's call as it starts. */
+static void stack_guarantee(void) { ULONG bytes = 1 << 16; SetThreadStackGuarantee(&bytes); }
+static void NTAPI on_thread(PVOID module, DWORD why, PVOID reserved) { (void)module; (void)reserved; if (why == DLL_THREAD_ATTACH) stack_guarantee(); }
+__attribute__((section(".CRT$XLE"), used)) static const PIMAGE_TLS_CALLBACK thread_callback = on_thread;
 static void install(void) {
 	static int done; if (done) return; done = 1;
 	AddVectoredExceptionHandler(1, on_vectored);
 	SetUnhandledExceptionFilter(on_unhandled);
-	ULONG guarantee = 1 << 16; SetThreadStackGuarantee(&guarantee);   /* (room to report a stack overflow on the main thread) */
+	stack_guarantee();
 	timeBeginPeriod(1);   /* the system timer at 1 ms, not 15.6: every timed wait (the guest's semaphore and event timeouts through winpthreads) wakes on time */
 	/* no power throttling (EcoQoS): Windows 11 runs a process it decides is in the background on the efficient cores at low
 	 * clocks, and stops honouring its timer resolution -- on a Ryzen AI 9 HX 370 (4 Zen 5 + 8 Zen 5c cores) Killzone's render
@@ -103,13 +119,31 @@ static void install(void) {
 }
 void plat_add_fault_hook(PlatFaultHook hook) { install(); if (nhooks < MAX_HOOKS) hooks[nhooks++] = hook; }
 void plat_set_crash_handler(PlatCrashFn fn) { crash_fn = fn; install(); }
-void plat_backtrace(FILE *f) {   /* addresses as module+offset: llvm-addr2line / llvm-symbolizer on the .exe (built with -g) names them */
-	void *bt[48]; USHORT n = CaptureStackBackTrace(1, 48, bt, 0);
-	for (USHORT i = 0; i < n; i++) {
+/* the stack of the crash, innermost first, and where each frame's function starts (0: not known) */
+static int crash_stack(void **at, void **fn, int max) {
+	CONTEXT c = *crash->ContextRecord; ULONG_PTR low, high; GetCurrentThreadStackLimits(&low, &high);
+	int n = 0;
+	while (n < max && (!n || c.Rip)) {
+		DWORD64 base; const DWORD64 sp = c.Rsp;
+		PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(n ? c.Rip - 1 : c.Rip, &base, 0);   /* (a return address may already be the next function's) */
+		at[n] = (void *)c.Rip; fn[n++] = f ? (void *)(base + f->BeginAddress) : 0;
+		if (sp < low || sp > high - 8) break;
+		if (f) { void *data; DWORD64 frame; RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame, 0); }
+		else { c.Rip = *(DWORD64 *)sp; c.Rsp = sp + 8; }   /* a leaf function, or a call to nowhere: the return address is on top */
+		if (c.Rsp <= sp) break;
+	}
+	return n;
+}
+void plat_backtrace(FILE *f, PlatGuestFn guest_of) {   /* addresses as module+offset: llvm-addr2line / llvm-symbolizer on the .exe (built with -g) names them */
+	void *bt[48], *fn[48] = {0}; uint32_t guest[48] = {0};
+	const int n = crash_thread && (DWORD)crash_thread == GetCurrentThreadId() ? crash_stack(bt, fn, 48) : CaptureStackBackTrace(1, 48, bt, 0);
+	if (guest_of) guest_of(fn, guest, n);
+	for (int i = 0; i < n; i++) {
+		char in[48] = ""; if (guest[i]) snprintf(in, sizeof in, " fn_%08x+%#llx", guest[i], (unsigned long long)((uint8_t *)bt[i] - (uint8_t *)fn[i]));
 		HMODULE m = 0; char name[MAX_PATH] = "?";
 		if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)bt[i], &m) && m) {
 			GetModuleFileNameA(m, name, sizeof name);
-			const char *b = strrchr(name, '\\'); fprintf(f, "  %2u %s+%#llx\n", i, b ? b + 1 : name, (unsigned long long)((uint8_t *)bt[i] - (uint8_t *)m));
+			const char *b = strrchr(name, '\\'); fprintf(f, "  %2u %s+%#llx%s\n", i, b ? b + 1 : name, (unsigned long long)((uint8_t *)bt[i] - (uint8_t *)m), in);
 		} else fprintf(f, "  %2u %p\n", i, bt[i]);
 	}
 }
