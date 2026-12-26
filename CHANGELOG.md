@@ -2,6 +2,15 @@
 
 ## 0.1.4
 
+### Added
+
+- **World resolution**, in Settings, Picture: Full, as before, or Reduced. The game draws its world smaller than the
+  rest of the picture, and from an internal resolution of 2x the port makes up for it, at the price of more pixels than
+  a 1080p screen has (2160x1224 at 2x). Reduced leaves the world as the game sizes it (1440x816 at 2x): slightly
+  softer, and lighter for the graphics card. In a view of chapter 5 at 2x and 60 frames per second it took 40% less
+  time on an NVIDIA laptop, and went from 30 to over 50 frames per second on the same laptop's Intel graphics. It
+  applies at once and changes nothing at 1x.
+
 ### Fixed
 
 - **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10 and 15): their driver's shader

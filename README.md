@@ -141,10 +141,10 @@ Every key and mouse button can be changed on the launcher's Controls page or in 
 
 ## Settings
 
-The launcher and the in-game menu (F1) have the same pages: Picture (aspect ratio, window, internal resolution,
-frames per second), Effects (texture filtering, FSR, ambient occlusion, shadows), Game (field of view, view distance,
-language) and Audio. The internal resolution, full screen and the performance display apply at once; the others at
-the next start, which "Back to the launcher" makes one click away.
+The launcher and the in-game menu (F1) have the same pages: Picture (aspect ratio, window, internal and world
+resolution, frames per second), Effects (texture filtering, FSR, ambient occlusion, shadows), Game (field of view, view
+distance, language) and Audio. The two resolutions, full screen and the performance display apply at once; the others
+at the next start, which "Back to the launcher" makes one click away.
 
 | Key | What it does |
 |---|---|
@@ -181,7 +181,8 @@ the next start, which "Back to the launcher" makes one click away.
   log and a dump of the crash) and offers **Report the crash**: it opens a new GitHub issue with the crash filled in,
   and the folder with the zip to attach. Nothing is sent by itself. The dump leaves out the paths of the files it
   lists, but the log may hold your Windows user name in a path: look before you attach it.
-- **The game is not smooth**: choose the Original style, a lower internal resolution, or 30 frames per second.
+- **The game is not smooth**: choose the Original style, a lower internal resolution, the reduced world resolution, or 30
+  frames per second.
   From 0.1.3 the game presents with vsync; if it runs worse than with 0.1.2, start it with the environment variable
   `RECOMP_PRESENT_MODE=mailbox` (0.1.2's way) and say so in a report.
 

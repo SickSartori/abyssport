@@ -87,6 +87,7 @@ struct Texts {
     const char *aspect, *aspect_detail, *aspect_names[4];
     const char *window_mode, *window_detail, *window_names[2];
     const char *resolution, *resolution_detail;
+    const char *world, *world_detail, *world_names[2];
     const char *frame_rate, *frame_rate_detail;
     const char *anisotropy;
     const char *fsr, *fsr_detail, *post_aa, *post_aa_detail, *sharpen, *ssao, *ssao_detail, *shadows, *shadow_names[3];
@@ -140,6 +141,7 @@ const Texts kItalian = {
     "Formato", "Più largo: il gioco mostra più scena ai lati", {"16:9", "21:9", "32:9", "Finestra"},
     "Modalità finestra", "F11 durante il gioco", {"Finestra", "Schermo intero"},
     "Risoluzione interna", "Bordi più lisci, più lavoro per la scheda video",
+    "Risoluzione del mondo", "Ridotta: più leggera, un po' meno nitida (da 2x)", {"Ridotta", "Piena"},
     "Fotogrammi al secondo", "30 come sulla console; 60 è sperimentale",
     "Filtro delle texture",
     "FSR 3.1", "Anti-aliasing e ricostruzione di AMD", "Bordi morbidi", "Anti-aliasing sull'immagine finita", "Nitidezza",
@@ -238,6 +240,7 @@ const Texts kEnglish = {
     "Aspect ratio", "Wider: the game shows more of the scene at the sides", {"16:9", "21:9", "32:9", "Window"},
     "Window mode", "F11 during the game", {"Window", "Full screen"},
     "Internal resolution", "Smoother edges, more work for the graphics card",
+    "World resolution", "Reduced: lighter, slightly softer (from 2x)", {"Reduced", "Full"},
     "Frames per second", "30 as on the console; 60 is experimental",
     "Texture filtering",
     "FSR 3.1", "AMD's anti-aliasing and reconstruction", "Soft edges", "Anti-aliasing on the finished picture", "Sharpness",
@@ -341,6 +344,7 @@ const Texts kPortuguese = {
     "Proporção", "Mais larga: o jogo mostra mais da cena nas laterais", {"16:9", "21:9", "32:9", "Janela"},
     "Modo de janela", "F11 durante o jogo", {"Janela", "Tela cheia"},
     "Resolução interna", "Bordas mais suaves, mais trabalho para a placa de vídeo",
+    "Resolução do mundo", "Reduzida: mais leve, menos nítida (desde 2x)", {"Reduzida", "Completa"},
     "Quadros por segundo", "30 como no console; 60 é experimental",
     "Filtragem de texturas",
     "FSR 3.1", "Anti-aliasing e reconstrução da AMD", "Bordas suaves", "Anti-aliasing na imagem final", "Nitidez",
@@ -439,6 +443,7 @@ const Texts kSpanish = {
     "Relación de aspecto", "Más ancha: el juego muestra más escena a los lados", {"16:9", "21:9", "32:9", "Ventana"},
     "Modo de ventana", "F11 durante el juego", {"Ventana", "Pantalla completa"},
     "Resolución interna", "Bordes más suaves, más trabajo para la tarjeta gráfica",
+    "Resolución del mundo", "Reducida: más ligera, algo menos nítida (desde 2x)", {"Reducida", "Completa"},
     "Fotogramas por segundo", "30 como en la consola; 60 es experimental",
     "Filtrado de texturas",
     "FSR 3.1", "Antialiasing y reconstrucción de AMD", "Bordes suaves", "Antialiasing sobre la imagen final", "Nitidez",
@@ -847,6 +852,7 @@ struct StyleValue {
 };
 constexpr StyleValue kStyleValues[] = {
     {"frame_rate", "30", "30", "30"},  {"aspect_ratio", "native", "native", "native"}, {"render_scale", "1", "auto", "1"},
+    {"full_res_world", "1", "1", "1"},
     {"anisotropy", "1", "16", "16"},   {"fsr", "0", "0", "0"},                    {"post_aa", "0", "1", "1"},
     {"sharpen", "0", "0.35", "0.35"},    {"ssao", "0", "1", "1"},                   {"shadow_filter", "0", "1", "1"},
 };
@@ -2297,6 +2303,8 @@ void Launcher::page_settings() {
             settings_save();
             changed("render_scale");
         }
+        row(t.world, t.world_detail);
+        choice("full_res_world", "1", off_on, t.world_names, 2);
         const char* rate_values[] = {"30", "60"};
         row(t.frame_rate, t.frame_rate_detail);
         choice("frame_rate", "30", rate_values, rate_values, 2);
