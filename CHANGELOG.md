@@ -46,8 +46,8 @@
 - **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
   update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
 - **The launcher closed without a word when the game ran out of memory**: the game ended with the same code as Quit the
-  game. Quit has a code of its own now, and the launcher comes back after the other. Found in the code; the running out
-  itself was not seen happen.
+  game. Quit has a code of its own now, and the launcher comes back after the other (started from RecompLauncher it still
+  closes with the game). Found in the code; the running out itself was not seen happen.
 
 ## 0.1.3 (2026-12-04)
 
