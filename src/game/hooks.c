@@ -1352,7 +1352,7 @@ static void uc_camera_diag(void) {
 	last_cam = cam;
 	fprintf(stderr, "%s\n", line);
 }
-void window_mouse_pass(void);
+void window_mouse_pass(void); int window_glyph_keys(void);
 /* The photo camera and a scope never ask for a look velocity (issue 24): there the nudge below was all the mouse did, one slow
  * speed whatever the sensitivity. After a few frames of motion no camera took, the mouse is window.c's right-stick stand-in,
  * as with F8, until a camera asks again (uc_look_velocity, which that stick brings about in the ordinary view). */
@@ -1364,7 +1364,7 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	if (diag) uc_camera_diag();
 	if (uc_age++ > 3) uc_mx = uc_my = 0;
 	if (!window_raw_look()) return;
-	if (uc_untaken >= UC_UNTAKEN) {
+	if (uc_untaken >= UC_UNTAKEN && window_glyph_keys()) {   /* (Play with: the controller has no stand-in: the nudge is all there is) */
 		if (diag && uc_untaken++ == UC_UNTAKEN) fprintf(stderr, "uc_mouse_look: no camera takes the mouse, the stick has it\n");
 		window_mouse_pass(); return;
 	}
