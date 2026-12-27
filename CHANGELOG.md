@@ -19,6 +19,7 @@
   about 80 to 45 ms, and one of chapter 4 from about 110 to 50; with the decoding held to two threads, closer to a small
   processor, the one of chapter 5 went from about 130 to 65. Shorter, not gone: the rest of such a frame has other
   causes.
+- **On RecompLauncher** the game's page says that Play goes straight into the game, and what PC and disk space it needs.
 
 ### Fixed
 
@@ -44,6 +45,9 @@
   whatever closed it.
 - **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
   update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
+- **The launcher closed without a word when the game ran out of memory**: the game ended with the same code as Quit the
+  game. Quit has a code of its own now, and the launcher comes back after the other. Found in the code; the running out
+  itself was not seen happen.
 
 ## 0.1.3 (2026-12-04)
 

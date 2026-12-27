@@ -1821,7 +1821,7 @@ void Launcher::start_game() {
         WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
         CloseHandle(log);
     }
-    if (exit_code == 3) {  // the player quit the game, not back to the launcher: it closes as well
+    if (exit_code == 6) {  // the player quit the game, not back to the launcher (window.c): it closes as well
         done_ = true;
         return;
     }

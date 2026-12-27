@@ -1500,7 +1500,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			}
 			was_open = open;
 		}
-		{ const int quit = overlay_wants_quit(); if (quit) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); extern void plat_pass_foreground(void); plat_pass_foreground(); _exit(quit == 2 ? 3 : 0); } }   /* (3: the launcher that started it closes too) */
+		{ const int quit = overlay_wants_quit(); if (quit) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); extern void plat_pass_foreground(void); plat_pass_foreground(); _exit(quit == 2 ? 6 : 0); } }   /* (6: the launcher that started it closes too; not 3, the game out of memory in main.c) */
 		if (overlay_wants_capture()) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (overlay)\n"); }
 
 
