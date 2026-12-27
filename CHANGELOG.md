@@ -43,11 +43,12 @@
 - **The bar stood still while the game compiled**: it counted the files in their order, and the first was among the
   last to finish, so it stayed at the start for most of the wait. Now it moves all along, with the percentage and about
   how long is left.
-- **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10 and 15): their driver's shader
+- **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10, 15 and 30): their driver's shader
   compiler breaks the shader that reads the game's vertices, so on that compiler the processor now prepares them, as
-  `RECOMP_GPU_CPU_VFETCH=1` did by hand. The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off.
-  Two players with an RX 470 and an RX 550 got the picture back with that switch; the automatic choice itself has not
-  been tried on a Radeon yet. It costs some processor time: about 2 ms a frame in chapter 2 on a laptop.
+  `RECOMP_GPU_CPU_VFETCH=1` did by hand; and on AMD's drivers from before they named their compiler too, on any Radeon.
+  The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off. Two players with an RX 470 and an RX
+  550 got the picture back with that switch; the automatic choice itself has not been tried on a Radeon yet. It costs
+  some processor time: about 2 ms a frame in chapter 2 on a laptop.
 - **Drake couldn't cross the log in chapter 11** with the keyboard or a controller without a gyro (issue 26): he stopped
   on it, or turned around near its end again and again. Left and right were kept from the game on every beam, as they
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt

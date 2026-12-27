@@ -403,8 +403,8 @@ void *gfx_gpu_create_device(void) {
 		SDL_PropertiesID dp = SDL_GetGPUDeviceProperties(d);
 		const char *drv = SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "?"));
 		fprintf(stderr, "    gpu: %s device %s, driver %s%s\n", SDL_GetGPUDeviceDriver(d), SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_NAME_STRING, "?"), drv, vk_fragment_stores ? " (robustBufferAccess, fragmentStoresAndAtomics on)" : "");
-		cpu_vfetch = vfetch_on_cpu(getenv("RECOMP_GPU_CPU_VFETCH"), drv);
-		if (cpu_vfetch) fprintf(stderr, "    gpu: vertices packed on the CPU (%s)\n", getenv("RECOMP_GPU_CPU_VFETCH") ? "RECOMP_GPU_CPU_VFETCH" : "this driver's shader compiler breaks the shader that reads them");
+		cpu_vfetch = vfetch_on_cpu(getenv("RECOMP_GPU_CPU_VFETCH"), SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, 0), drv);
+		if (cpu_vfetch) fprintf(stderr, "    gpu: vertices packed on the CPU (%s)\n", getenv("RECOMP_GPU_CPU_VFETCH") ? "RECOMP_GPU_CPU_VFETCH" : "AMD's old shader compiler breaks the shader that reads them");
 	}
 	return d;
 }
