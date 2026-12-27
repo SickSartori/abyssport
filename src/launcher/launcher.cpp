@@ -110,7 +110,7 @@ struct Texts {
     const char *move_hint, *select, *back, *pages_hint, *tabs_hint;
     const char *starting;
     // the first run: the game made from the player's copy (tools/make_game.py, tools/build_game.py)
-    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *copy_not_game, *copy_no_licence, *duration, *compile_only;
+    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *copy_not_game, *copy_no_licence, *duration, *compile_only, *compile_title, *minutes_left, *minute_left;
     const char *steps[7];
     const char *enter;  // the key's name in the hints
     const char *support, *support_sub, *report;
@@ -209,7 +209,8 @@ const Texts kItalian = {
     "Questa cartella non è il gioco: non contiene eboot.bin e sce_sys. Scegli la cartella PCSA00029 o PCSF00012 stessa, estratta (non un file .zip, .7z, .pkg o .vpk, né la cartella che la contiene).",
     "A questa copia manca la licenza, sce_sys/package/work.bin: senza non si può decifrare. Serve la cartella come NoNpDrm la copia dalla console.",
     "Una volta sola: circa 15 minuti. Il gioco viene decrittato, ricompilato e compilato su questo PC.",
-    "Il gioco è pronto ma va compilato per questa versione del port: circa 6 minuti.",
+    "Il gioco si prepara per questa versione del port, una volta sola.",
+    "QUASI PRONTO", "circa %d minuti", "meno di un minuto",
     {"Decrittazione del firmware", "Decrittazione del gioco", "Controllo della versione 1.00", "Analisi del codice",
      "Codice ARM in C", "Compilazione", "Collegamento"},
     "Invio",
@@ -308,7 +309,8 @@ const Texts kEnglish = {
     "This folder is not the game: it has no eboot.bin and sce_sys. Choose the PCSA00029 or PCSF00012 folder itself, unpacked (not a .zip, .7z, .pkg or .vpk file, nor the folder that holds it).",
     "This copy has no licence, sce_sys/package/work.bin: it cannot be decrypted without it. The folder is needed as NoNpDrm copies it off the console.",
     "Once only: about 15 minutes. The game is decrypted, recompiled and compiled on this PC.",
-    "The game is ready but must be compiled for this version of the port: about 6 minutes.",
+    "The game is made ready for this version of the port, once.",
+    "ALMOST READY", "about %d minutes left", "less than a minute left",
     {"Decrypting the firmware", "Decrypting the game", "Checking version 1.00", "Analysing the code",
      "ARM code to C", "Compiling", "Linking"},
     "Enter",
@@ -412,7 +414,8 @@ const Texts kPortuguese = {
     "Esta pasta não é o jogo: não contém eboot.bin e sce_sys. Escolha a própria pasta PCSA00029 ou PCSF00012, extraída (não um arquivo .zip, .7z, .pkg ou .vpk, nem a pasta que a contém).",
     "Esta cópia não tem a licença, sce_sys/package/work.bin: sem ela não pode ser decifrada. É preciso a pasta como o NoNpDrm a copia do console.",
     "Só uma vez: cerca de 15 minutos. O jogo é descriptografado, recompilado e compilado neste PC.",
-    "O jogo está pronto, mas precisa ser compilado para esta versão do port: cerca de 6 minutos.",
+    "O jogo é preparado para esta versão do port, uma única vez.",
+    "QUASE PRONTO", "cerca de %d minutos", "menos de um minuto",
     {"Descriptografando o firmware", "Descriptografando o jogo", "Verificando a versão 1.00", "Analisando o código",
      "Código ARM em C", "Compilando", "Vinculando"},
     "Enter",
@@ -511,7 +514,8 @@ const Texts kSpanish = {
     "Esta carpeta no es el juego: no contiene eboot.bin y sce_sys. Elige la propia carpeta PCSA00029 o PCSF00012, extraída (no un archivo .zip, .7z, .pkg o .vpk, ni la carpeta que la contiene).",
     "A esta copia le falta la licencia, sce_sys/package/work.bin: sin ella no se puede descifrar. Hace falta la carpeta tal como NoNpDrm la copia de la consola.",
     "Solo una vez: unos 15 minutos. El juego se descifra, se recompila y se compila en este PC.",
-    "El juego está listo, pero debe compilarse para esta versión del port: unos 6 minutos.",
+    "El juego se prepara para esta versión del port, una sola vez.",
+    "CASI LISTO", "unos %d minutos", "menos de un minuto",
     {"Descifrando el firmware", "Descifrando el juego", "Comprobando la versión 1.00", "Analizando el código",
      "Código ARM a C", "Compilando", "Enlazando"},
     "Intro",
@@ -1002,6 +1006,9 @@ private:
     bool setup_running_ = false, setup_done_ = false, setup_cancelled_ = false;
     int setup_step_ = 0;           // Texts::steps
     float setup_progress_ = 0;
+    int setup_from_ = -1;          // compiling: where it started, out of 100 (-1: not yet), and when; the seconds left (-1: not known)
+    Uint64 setup_since_ = 0;
+    int setup_left_ = -1;
     std::string setup_error_, setup_tail_;
     std::string chosen_copy_, chosen_pup_;   // UTF-8
     bool prepare_auto_ = false;              // ABYSS_LAUNCHER_PREPARE: started by a script, which waits for the end
@@ -1540,9 +1547,12 @@ bool Launcher::run_tool(const std::wstring& command, bool making) {
                 setup_progress_ = 0.75f * (k - 1) / n;
             } else if (!making && std::sscanf(line.c_str(), " %d/%d", &k, &n) == 2 && n > 0) {
                 setup_step_ = 5;
+                if (setup_from_ < 0) { setup_from_ = k; setup_since_ = SDL_GetTicks(); }
+                if (k - setup_from_ >= 5) setup_left_ = static_cast<int>((SDL_GetTicks() - setup_since_) / 1000 * (n - k) / (k - setup_from_));
                 setup_progress_ = (game_ready_ ? 0.0f : 0.75f) + (game_ready_ ? 0.95f : 0.22f) * k / n;
             } else if (!making && line == "linking") {
                 setup_step_ = 6;
+                setup_left_ = -1;
             }
             if (line.rfind("make_game:", 0) == 0 || line.rfind("build_game:", 0) == 0) setup_error_ = line.substr(line.find(':') + 2);
             setup_tail_ += line + "\n";
@@ -1611,6 +1621,7 @@ void Launcher::start_setup() {
         setup_tail_.clear();
         setup_step_ = remake ? 0 : 5;
         setup_progress_ = 0;
+        setup_from_ = setup_left_ = -1;
         setup_done_ = setup_cancelled_ = false;
         if (!error && space.available < static_cast<std::uintmax_t>(need_gb) << 30) {
             char message[512];
@@ -1726,11 +1737,15 @@ void Launcher::setup_rows() {
         hold.lock();
     }
     if (running) {
-        if (game_ready_ && !change_copy_) lead(t.compile_only);   // why the player waits
         const float now = static_cast<float>(ImGui::GetTime());
         const ImVec2 a(origin_.x, origin_.y + cursor_);
         text(body_bold_, px(21), a, kInk, t.steps[setup_step_]);
         const float bar_y = a.y + px(34), width = panel_width_ - px(140);
+        char left[64] = "", how_far[96];
+        if (setup_left_ >= 60) std::snprintf(left, sizeof(left), t.minutes_left, setup_left_ / 60 + 1);
+        else if (setup_left_ >= 0) std::snprintf(left, sizeof(left), "%s", t.minute_left);
+        std::snprintf(how_far, sizeof(how_far), "%s%s%d%%", left, *left ? " \xC2\xB7 " : "", static_cast<int>(setup_progress_ * 100));
+        text(body_, px(18), ImVec2(a.x + width - measure(body_, px(18), how_far).x, a.y + px(3)), kDim, how_far);
         list_->AddRectFilled(ImVec2(a.x, bar_y), ImVec2(a.x + width, bar_y + px(8)), fade(IM_COL32(255, 255, 255, 30)));
         list_->AddRectFilled(ImVec2(a.x, bar_y), ImVec2(a.x + width * std::clamp(setup_progress_, 0.02f, 1.0f), bar_y + px(8)), fade(kGold));
         const float sweep = std::fmod(now, 1.6f) / 1.6f;   // it moves even when a step takes minutes
@@ -1753,7 +1768,7 @@ void Launcher::setup_rows() {
             cursor_ += px(80);
         }
     }
-    lead(game_ready_ && !change_copy_ ? t.compile_only : t.duration);
+    if (!game_ready_ || change_copy_) lead(t.duration);
     if (can_start && big_button(t.prepare, "##prepare", true)) start_setup();
 }
 
@@ -2254,12 +2269,13 @@ void Launcher::page_play() {
         return;
     }
     const bool ready = game_ready_ && program_ready_;
-    title(ready ? t.ready_title : t.setup_title);
-    lead(ready ? t.ready_lead : t.setup_lead);
+    const bool compile_only = tools_ready_ && game_ready_ && !ready && !change_copy_;   // an update: why the player waits
+    title(ready ? t.ready_title : compile_only ? t.compile_title : t.setup_title);
+    lead(ready ? t.ready_lead : compile_only ? t.compile_only : t.setup_lead);
     std::string detail = "Uncharted: Golden Abyss \xC2\xB7 " + title_id_;
     if (!game_version_.empty()) detail += " \xC2\xB7 " + game_version_;
     if (tools_ready_ && (!ready || change_copy_)) {   // a release: the launcher makes the game itself
-        if (game_ready_ && !change_copy_ && status(true, t.game_ok, detail.c_str(), setup_running_ ? nullptr : t.change_copy, "##game")) {
+        if (compile_only && !setup_running_ && status(true, t.copy, detail.c_str(), t.change_copy, "##game")) {
             change_copy_ = true;
             chosen_copy_.clear();
         }
@@ -3422,7 +3438,7 @@ void Launcher::bottom_bar(float since) {
         text(body_bold_, px(18), ImVec2(x, text_y), kInk, value);
         x += measure(body_bold_, px(18), value).x + px(28);
     };
-    field(t.bar_game, game_ready_ ? t.bar_game_ok : t.bar_game_none);
+    field(t.bar_game, game_ready_ && program_ready_ ? t.bar_game_ok : t.bar_game_none);
     field(t.bar_pad, pad_connected_ ? t.bar_pad_on : t.bar_pad_off);
     field(t.bar_version, ABYSS_VERSION);
     // Over the bar, bottom left, apart from its fields: rounded buttons to the report and the support.

@@ -26,12 +26,15 @@
 
 ### Fixed
 
-- **An update with the installer or the zip kept the old game**: the game's program is compiled on your PC with the port
+- **An update with the installer or the zip kept the old game**: the game's program is made on your PC with the port
   inside it, and the launcher only looked whether it was there, so after an update it went on starting the one the old
-  version had made, without the new one's fixes. Now the launcher sees which version made it and compiles the game again
-  by itself, once, saying why you wait: without your copy, and with your saves and settings as they were. The old
-  program stays until the new one is whole: if compiling is stopped or fails, you can still play with it. A later update
-  that changes only the port, not what the game's code is compiled with, takes seconds.
+  version had made, without the new one's fixes. Now the launcher sees which version made it and brings it to the new
+  one by itself, without your copy, and with your saves and settings as they were. It takes seconds: what your PC has
+  already compiled is used again, and compiled anew only when a version changes how the game's code is compiled. The
+  old program stays until the new one is whole: if this is stopped or fails, you can still play with it.
+- **The bar stood still while the game compiled**: it counted the files in their order, and the first was among the
+  last to finish, so it stayed at the start for most of the wait. Now it moves all along, with the percentage and about
+  how long is left.
 - **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10 and 15): their driver's shader
   compiler breaks the shader that reads the game's vertices, so on that compiler the processor now prepares them, as
   `RECOMP_GPU_CPU_VFETCH=1` did by hand. The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off.

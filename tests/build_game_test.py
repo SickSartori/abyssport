@@ -7,6 +7,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import build_game
 from build_game import LIBS
 
 with tempfile.TemporaryDirectory() as top:
@@ -16,11 +17,13 @@ with tempfile.TemporaryDirectory() as top:
     def write(text, *path):
         with open(os.path.join(*path), "w", newline="\n") as f: f.write(text)
 
-    def build(version, header):
+    def build(version, header, first=build_game.FIRST):
         """The runtime of a version, then build_game.py: (it went well, files compiled)."""
         write(version, runtime, "version"); write(header, runtime, "include", "rt.h")
-        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_game.py"), recomp, runtime, sys.argv[1], program], capture_output=True, text=True)
-        n = re.search(r"compiling (\d+) of", r.stdout)
+        r = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {os.path.join(ROOT, 'tools')!r}); import build_game; build_game.FIRST = {first!r}; build_game.main()",
+                            recomp, runtime, sys.argv[1], program], capture_output=True, text=True)
+        n, bar = re.search(r"compiling (\d+) of", r.stdout), [int(k) for k in re.findall(r"^  (\d+)/100$", r.stdout, re.M)]
+        assert bar == sorted(bar) and (r.returncode or bar[-1] == 100), bar
         return r.returncode == 0, int(n.group(1)) if n else -1
 
     def there():
@@ -36,10 +39,13 @@ with tempfile.TemporaryDirectory() as top:
 
     one, two = "#define V 1\n#define PART 0\n", "#define V 2\n#define PART 0\n"
     assert build("1", one) == (True, 2) and there() == (1, "1")
-    # 0.1.3 and before: no marks at all, and nothing says what the objects were compiled with
-    os.remove(program + ".version"); os.remove(os.path.join(recomp, "obj", "made-with"))
-    assert there() == (1, None)
-    assert build("2", two) == (True, 2) and there() == (2, "2")
+    # 0.1.3 and before: no marks at all; the same headers as theirs: only linked
+    def unmarked(): os.remove(program + ".version"); os.remove(os.path.join(recomp, "obj", "made-with"))
+    unmarked(); assert there() == (1, None)
+    first = build_game.made_with(os.path.join(runtime, "include"), os.path.join(sys.argv[1], "bin", "x86_64-w64-mingw32-clang.exe"))
+    assert build("2", one, first) == (True, 0) and there() == (1, "2")
+    unmarked()
+    assert build("2", two, first) == (True, 2) and there() == (2, "2")
     assert build("2", two) == (True, 0) and there() == (2, "2"), "the same version compiles nothing"
     assert build("3", two) == (True, 0) and there() == (2, "3"), "the same headers: only linked"
     # compiling fails, then linking: the program and its version stay as they were
