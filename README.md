@@ -66,7 +66,8 @@ Next to `abyssport.exe` are only `README.txt`, `docs` (this guide, the changelog
 
 ### Updating
 
-The game already made and your saves are kept; the launcher only compiles the game again, a few minutes.
+The game already made and your saves are kept. The launcher then asks for **Prepare** once: it only compiles the game
+again, about 6 minutes, without your copy.
 
 - **Installer**: run the new one over the old version. It removes the old version's files this one no longer uses.
 - **Zip**: its top folder is named after the version (`abyssport-0.1.3`). Copy what is inside it into your old folder,

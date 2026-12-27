@@ -1470,6 +1470,11 @@ void Launcher::find_game() {
     program_ready_ = fs::exists(program_, error);
     tools_ready_ = fs::exists(files_directory() / "python" / "python.exe", error) && fs::exists(files_directory() / "tools" / "make_game.py", error) &&
                    fs::exists(files_directory() / "runtime" / "lib" / "libabyssrt.a", error);
+    // After an update the program is still the one the old version compiled, without what is new: not ready until Prepare
+    // compiles it again (tools/build_game.py leaves its version with the objects).
+    const auto version = [](const fs::path& path) { std::string line; std::ifstream file(path); std::getline(file, line); return line; };
+    const std::string current = version(files_directory() / "runtime" / "version");
+    if (tools_ready_ && !current.empty() && version(game_directory_ / "obj" / "version") != current) program_ready_ = false;
 }
 
 // --- the first run: the game made from the player's copy ---

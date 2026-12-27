@@ -23,6 +23,10 @@
 
 ### Fixed
 
+- **An update with the installer or the zip kept the old game**: the game's program is compiled on your PC with the port
+  inside it, and the launcher only looked whether it was there, so after an update it went on starting the one the old
+  version had made, without the fixes of the new one. The launcher now sees which version compiled it and asks for
+  Prepare again: about 6 minutes, with no need for your copy; the saves stay. RecompLauncher already did this by itself.
 - **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10 and 15): their driver's shader
   compiler breaks the shader that reads the game's vertices, so on that compiler the processor now prepares them, as
   `RECOMP_GPU_CPU_VFETCH=1` did by hand. The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off.

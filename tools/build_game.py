@@ -4,7 +4,7 @@
   python tools/build_game.py <recomp folder> <runtime folder> <toolchain folder> <program>
 
   <recomp folder>    tools/make_game.py's output: game*.c and mod_*.c
-  <runtime folder>   the release's runtime, compiled: lib/*.a, include/{rt.h,win32_compat.h}, bin/*.dll
+  <runtime folder>   the release's runtime, compiled: lib/*.a, include/{rt.h,win32_compat.h}, bin/*.dll, version
   <toolchain folder> llvm-mingw (the compiler the runtime was built with)
   <program>          the abyss.exe to write; the runtime's DLLs (FFmpeg) are copied beside it
 
@@ -14,6 +14,7 @@ is compiled.
 """
 import concurrent.futures
 import ctypes
+import filecmp
 import glob
 import os
 import shutil
@@ -59,6 +60,13 @@ def main():
         if not os.path.isfile(f): die(f"the runtime is incomplete: {f} is missing")
 
     obj_dir = os.path.join(recomp, "obj"); os.makedirs(obj_dir, exist_ok=True)
+    # The runtime's version stays with the objects, for the launcher (find_game): after an update the program is still the
+    # old version's. It goes first, then its objects, so whatever is there belongs to the version written.
+    current, built = os.path.join(runtime, "version"), os.path.join(obj_dir, "version")
+    if os.path.isfile(current) and not (os.path.isfile(built) and filecmp.cmp(current, built, shallow=False)):
+        for f in [program] + glob.glob(os.path.join(glob.escape(obj_dir), "*.o")):
+            if os.path.isfile(f): os.remove(f)
+        shutil.copyfile(current, built)
     objects = [os.path.join(obj_dir, os.path.basename(s)[:-2] + ".o") for s in sources]
     todo = [(s, o) for s, o in zip(sources, objects) if not (os.path.isfile(o) and os.path.getmtime(o) > max(os.path.getmtime(s), os.path.getmtime(os.path.join(include, "rt.h"))))]
     env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ.get("PATH", ""))

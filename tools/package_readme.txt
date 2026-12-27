@@ -72,9 +72,9 @@ folder as abyssport.exe before you play.
 UPDATING
 --------
 
-Your saves and the game already made are kept in every case: there is
-no need to prepare the game again, only to compile it (a few minutes;
-the launcher says so).
+Your saves and the game already made are kept in every case. The
+launcher then asks for Prepare once: it only compiles the game again,
+about 6 minutes, without your copy.
 
 Installer: run the new installer; it installs over the old version and
 removes the files the old version had that this one no longer uses.
