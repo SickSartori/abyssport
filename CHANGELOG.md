@@ -23,6 +23,10 @@
   about 80 to 45 ms, and one of chapter 4 from about 110 to 50; with the decoding held to two threads, closer to a small
   processor, the one of chapter 5 went from about 130 to 65. Shorter, not gone: the rest of such a frame has other
   causes.
+- **Less work for the processor in open views** (issue 24): where the game draws most, as over the cliff of
+  chapter 5 (about 1,350 draws a frame), it is the processor that sets the pace, on a single thread. What that thread
+  worked out again at every draw is now quicker: from about 12.9 to 11.8 ms a frame on a laptop, some 8% less, with the
+  same picture. A slower processor probably still falls below 60 frames per second there.
 - **Making the game takes less time**: the compiling went from 120 to 93 seconds on a PC with 16 threads. The list of
   the game's 32,000 functions was written in a way the compiler took almost a minute on; now it takes a second, and
   looking a function up while you play is faster as well. A game already made keeps its own list, which works as before.
@@ -53,8 +57,9 @@
   mouse aim the port turns the game's ordinary camera itself, but those two ask for the turn in another way, and all
   they got was a slight push on the stick. Now, where no camera takes the mouse directly, it works as the right stick,
   as F8 made it do by hand, and goes back to direct by itself. The same quick stroke turned the photo camera 5 degrees
-  before and 36 now (39 with F8); the ordinary view turns as before. The scope takes the same way, and has not been
-  tried.
+  before and 36 now (39 with F8). A slow one now turns it less than before, finer to aim with (2 degrees where the push
+  gave 10, again as with F8); the sensitivity counts for both. The ordinary view turns as before. The scope takes the
+  same way, and has not been tried.
 - **A crash in the middle of the game** (issue 21, after almost three hours of play): when the memory of a texture came
   back with another of the same size and format but more mip levels, the port wrote those levels past the end of the
   graphics card's copy, made for the first one (with fewer levels, the old ones stayed in use). Each number of levels

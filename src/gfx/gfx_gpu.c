@@ -3224,6 +3224,7 @@ typedef struct { TargetEntry *e; GfxTarget t; int kind; uint64_t gen; SDL_GPUTra
 static Readback readbacks[MAXREADBACK]; static int nreadbacks;
 static SDL_GPUFence *parked[MAXREADBACK]; static int nparked;   /* fences of pinned readbacks another thread completed: the presenting thread releases them at its present, after its wait */
 static uint32_t n_readbacks;   /* RECOMP_GPU_STATS: this frame's */
+static SDL_GPUTransferBuffer *rb_spare; static uint32_t rb_spare_n;   /* a landed readback's buffer and its size, for the next one: made and freed every frame it was 1% of the game's thread */
 static void readback_complete(Readback *r) {
 	{ uint64_t t0 = us_now(); SDL_WaitForGPUFences(gpu(), true, &r->fence, 1); t_readback_wait += us_now() - t0; n_readback_waits++; }
 	if (r->pinned) { if (nparked < MAXREADBACK) parked[nparked++] = r->fence; }   /* (never freed under a lock-free waiter; at most MAXREADBACK can be pinned between presents) */
@@ -3238,7 +3239,8 @@ static void readback_complete(Readback *r) {
 		else texels_to_floats(r->kind, map, f, npx);
 		SDL_UnmapGPUTransferBuffer(gpu(), r->xb);
 	}
-	SDL_ReleaseGPUTransferBuffer(gpu(), r->xb);
+	if (!rb_spare) { rb_spare = r->xb; rb_spare_n = kind_bytes(r->kind) * r->t.width * r->t.height; }   /* (done with: the next readback of its size, the same target's a frame later) */
+	else SDL_ReleaseGPUTransferBuffer(gpu(), r->xb);
 	if (map) {
 		if (!raw) { gwatch_write_begin(r->t.data, gbytes); gfx_encode_target_f32(&r->t, f); gwatch_write_end(r->t.data, gbytes); }
 		textures_invalidate(r->t.data, r->t.data + gbytes);
@@ -3351,8 +3353,9 @@ static void readback_enqueue(TargetEntry *e) {
 	if (nreadbacks == MAXREADBACK) readbacks_complete(0, ~0u);
 	uint32_t n = kind_bytes(e->kind) * e->width * e->height;
 	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = n };
-	SDL_GPUTransferBuffer *xb = SDL_CreateGPUTransferBuffer(gpu(), &xci);
-	if (!xb) return;
+	SDL_GPUTransferBuffer *xb = rb_spare_n == n ? rb_spare : 0;
+	if (rb_spare) { if (!xb) SDL_ReleaseGPUTransferBuffer(gpu(), rb_spare); rb_spare = 0; rb_spare_n = 0; }
+	if (!xb && !(xb = SDL_CreateGPUTransferBuffer(gpu(), &xci))) return;
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu());
 	SDL_GPUTexture *down = e->color;
 	if (TSCALED(e) && target_lo(e)) {
@@ -4697,7 +4700,10 @@ typedef struct {
 	int nst; struct { int s; uint32_t src, bytes; } st[16];   /* the stream copies: guest address, byte count */
 	uint32_t words;                 /* ring words every copy takes together (each 4-byte aligned, one slack word after it) */
 } VfPlan;
-static uint32_t hash32(const void *p, size_t n) { const uint8_t *b = p; uint32_t h = 2166136261u; for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; } return h; }
+/* a fetch plan's hash, once a draw (never stored: the recipes hash theirs again): eight bytes at a time, as usse_gxp_hash. By the byte it was 4%
+ * of the game's thread in a view of 1,350 draws */
+_Static_assert(sizeof(UsseVfLayout) % 8 == 0, "layout_hash32 reads whole 8-byte words");
+static uint32_t layout_hash32(const UsseVfLayout *vf) { uint64_t h = 0x9E3779B97F4A7C15ull, w; for (size_t i = 0; i < sizeof *vf; i += 8) { memcpy(&w, (const uint8_t *)vf + i, 8); h = (h ^ w) * 0x100000001B3ull; h ^= h >> 29; } return (uint32_t)(h ^ (h >> 32)); }
 static uint32_t attr_bytes(uint8_t fmt) { switch (fmt) { case 9: case 10: return 4; case 6: case 3: case 7: case 2: case 8: return 2; default: return 1; } }   /* gfx_soft.c's attr_byte_size */
 static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPlan *p) {
 	memset(p, 0, sizeof *p);
@@ -4705,7 +4711,7 @@ static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPla
 	if (g_points_draw) { p->ntri = 2 * n; p->nidx = 6 * n; }   /* (a point is two triangles: the CPU packer, each point's record six times) */
 	uint32_t lo = ~0u, hi = 0; const uint8_t *ib = G(d->indices);   /* the index range, both paths need it */
 	if (d->index_format) for (uint32_t i = 0; i < n; i++) { uint32_t ix; memcpy(&ix, ib + 4 * i, 4); if (ix < lo) lo = ix; if (ix > hi) hi = ix; }
-	else for (uint32_t i = 0; i < n; i++) { uint16_t ix; memcpy(&ix, ib + 2 * i, 2); if (ix < lo) lo = ix; if (ix > hi) hi = ix; }
+	else if (n) { uint16_t l = 0xffff, h = 0; for (uint32_t i = 0; i < n; i++) { uint16_t ix; memcpy(&ix, ib + 2 * i, 2); l = ix < l ? ix : l; h = ix > h ? ix : h; } lo = l; hi = h; }   /* (16-bit throughout: twice the lanes) */
 	p->lo = lo; p->hi = hi;
 	if (cpu_vfetch || !p->ntri || g_points_draw) return;
 	GfxVertexPacker pk; gfx_vertex_packer_init(&pk, d, vl, npa);
@@ -4737,7 +4743,7 @@ static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPla
 		total += bytes; p->words += (uint32_t)((bytes + 3) / 4) + 1;
 	}
 	if (total > VF_MAX_BYTES || hi - lo + 1 > 4u * p->nidx + 4096 || p->words > VRING_WORDS || p->nidx > IRING_WORDS) return;
-	p->hash = hash32(vf, sizeof *vf) | 1;   /* (the struct was zeroed: its padding hashes alike) */
+	p->hash = layout_hash32(vf) | 1;   /* (the struct was zeroed: its padding hashes alike) */
 	p->gpu = 1;
 }
 /* the LDST ring's recent windows, by guest address: a draw whose window holds the same 64 KB as one already placed in
@@ -5136,7 +5142,7 @@ static void recipe_try(int i) {   /* built once its programs are registered (a f
 	const UsseVertexLayout *vl = r->is_frag ? (vprog ? usse_vertex_layout(vprog) : 0) : usse_vertex_layout(prog); const UsseFragLayout *fl = r->is_frag ? usse_fragment_layout(prog) : 0;
 	uint32_t sa[256]; memset(sa, 0, sizeof sa); for (int k = 0; k < r->nsa; k++) sa[r->sa_idx[k]] = r->sa_unit[k];
 	usse_spirv_key(prog, fl, sa, &r->kind, &r->cube_mask, &r->snap_mask);   /* (get_shader's key) */
-	const uint32_t layout_hash = r->has_vf ? hash32(&r->vf, sizeof r->vf) | 1 : 0;   /* (vf_plan's) */
+	const uint32_t layout_hash = r->has_vf ? layout_hash32(&r->vf) | 1 : 0;   /* (vf_plan's) */
 	const int pcf_unit = r->is_frag ? shadow_unit(b->addr, r->hash) : -1, pcf = pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
 	ShaderEntry *e = shader_find(r->hash, r->hash2, r->kind, r->cube_mask, r->snap_mask, layout_hash, pcf, r->points, r->fzero);
 	if (e) rc.have++;
@@ -5216,7 +5222,7 @@ static int warm_translate(int i, ShaderEntry *e, ShaderJob *sj) {   /* recipe i 
 	if (ok) {
 		memset(e, 0, sizeof *e);
 		e->addr = rc.scratch[0]; e->hash = r->hash; e->hash2 = r->hash2; e->kind = r->kind; e->cube_mask = r->cube_mask; e->snap_mask = r->snap_mask;
-		e->layout_hash = r->has_vf ? hash32(&r->vf, sizeof r->vf) | 1 : 0; e->points = r->points; e->fzero = r->fzero; e->prebuilt = 1;   /* (prebuilt: no hitch log) */
+		e->layout_hash = r->has_vf ? layout_hash32(&r->vf) | 1 : 0; e->points = r->points; e->fzero = r->fzero; e->prebuilt = 1;   /* (prebuilt: no hitch log) */
 		e->pcf_unit = r->is_frag ? shadow_unit(rc.scratch[0], r->hash) : -1; e->pcf = e->pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
 		uint32_t sa[256]; memset(sa, 0, sizeof sa); for (int k = 0; k < r->nsa; k++) sa[r->sa_idx[k]] = r->sa_unit[k];
 		const UsseFragLayout *fl = r->is_frag ? usse_fragment_layout(prog) : 0;

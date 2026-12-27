@@ -704,7 +704,8 @@ static const char *const kMenuRoots[] = {
 };
 static int uc_menu_root(const char *name) {
 	for (size_t i = 0; i < sizeof kMenuRoots / sizeof *kMenuRoots; i++) {
-		const char *r = kMenuRoots[i]; const size_t n = strlen(r);
+		const char *r = kMenuRoots[i]; if (*r != *name) continue;   /* (every widget's every parent, once a frame) */
+		const size_t n = strlen(r);
 		if (r[n - 1] == '*' ? !strncmp(name, r, n - 1) : !strcmp(name, r)) return 1;
 	}
 	return 0;

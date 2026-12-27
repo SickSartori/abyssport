@@ -872,7 +872,7 @@ static void block_dims(uint32_t base, int *bw, int *bh, int *bytes, int *minbloc
 static uint32_t level_bytes(const GfxTexture *t, int level) {
 	uint32_t base = t->format & 0xff000000u; int layout = (t->u_mode >> 4) & 3;
 	uint32_t w = t->width, h = t->height;
-	if (layout == 1 || ((t->v_mode >> 4) & 15) > 1) { uint32_t p = 1; while (p < w) p <<= 1; w = p; p = 1; while (p < h) p <<= 1; h = p; }
+	if (layout == 1 || ((t->v_mode >> 4) & 15) > 1) { w = w > 1 ? 1u << (32 - __builtin_clz(w - 1)) : 1; h = h > 1 ? 1u << (32 - __builtin_clz(h - 1)) : 1; }
 	w >>= level; h >>= level; if (!w) w = 1; if (!h) h = 1;
 	if (layout == 2) { w = (w + 31) & ~31u; h = (h + 31) & ~31u; }
 	else if (layout == 0) w = (w + 7) & ~7u;
