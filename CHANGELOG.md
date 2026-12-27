@@ -53,6 +53,12 @@
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt
   only while there is a balance to keep, and Drake walks as on the Vita on the rest of a beam; a key or stick still held
   as the balance ends does nothing until it is let go.
+- **Charcoal rubbings could drop to 8 frames per second** (issue 24): the game draws each dab of charcoal as a pass of
+  its own, up to dozens in one frame, and once it had touched the memory behind that picture the port copied the picture
+  back after every dab, waiting for the graphics card each time. Now it copies it once or twice a frame, and doesn't
+  wait for each dab. With that state forced on an NVIDIA laptop, fast strokes on a rubbing in the village ran at 22 to
+  34 frames per second and now stay at 60, as slow ones already did there; the finished rubbing, its page in the journal
+  and the save are the same. Not tried on a Radeon, where a player saw it.
 - **The photo camera and the sniper scope turned slowly with the mouse, whatever the sensitivity** (issue 24): with Direct
   mouse aim the port turns the game's ordinary camera itself, but those two ask for the turn in another way, and all
   they got was a slight push on the stick. Now, where no camera takes the mouse directly, it works as the right stick,

@@ -1618,7 +1618,8 @@ typedef struct {
 	uint64_t snap_gen;            /* which snapshot that is (a view of it is rebuilt for the next) */
 	int sampled;                  /* a GPU draw has read it as a texture (target_view): not a CPU readback buffer (see readback_enqueue) */
 	int self_read;                /* a draw of a scene on it sampled the region it was drawing (same_region_read): its scenes start with a download */
-	int cpu_reads;                /* the game read its guest memory on the CPU (the read watch, see readback_enqueue): read back after every scene */
+	int cpu_reads;                /* the game read its guest memory on the CPU (the read watch, see readback_enqueue): read back every frame it is drawn in */
+	uint64_t rb_frame; int rb_again;   /* the frame of its last readback (gpu_frame_no + 1), and whether a scene drew into it after that one (readbacks_again) */
 	uint64_t drawn_frame, prev_drawn_frame;   /* the last two frames (gpu_frame_no) a scene drew into it: drawn every frame, or now and then (skip_lossless) */
 	int alias_in;                 /* this scene began with another target's bytes handed over (target_alias_sync): not its own last frame (skip_lossless) */
 	int cpu_dirty;   /* guest memory was written since the GPU texture was last uploaded (a CPU-fallback draw happened) */
@@ -3318,8 +3319,8 @@ static void readbacks_complete_at_present(void) {
  * texels of its 384x512 post-processing atlas -- a target its own draws sample, which the rule below never read back: guest
  * memory held a stale image, the auto-exposure opened to its maximum (17.3, where the console's is ~1.5) and every scene came
  * out washed white (2026-10-19). So after each scene a target the rule leaves on the GPU has its whole guest pages made
- * inaccessible (gwatch_read_arm); the game's first access to one marks the target (cpu_reads), read back after every scene
- * from then on. The graphics code's own accesses (inside gfx_dispatch.c's lock) don't count. RECOMP_GPU_NO_READ_WATCH=1: off. */
+ * inaccessible (gwatch_read_arm); the game's first access to one marks the target (cpu_reads), read back every frame it is
+ * drawn in from then on. The graphics code's own accesses (inside gfx_dispatch.c's lock) don't count. RECOMP_GPU_NO_READ_WATCH=1: off. */
 extern __thread int gfx_host_depth;
 static uint32_t rw_pending[16]; static int rw_npending;
 static void read_hook(uint32_t addr) {   /* (from the fault handler, any thread: records only) */
@@ -3336,7 +3337,7 @@ static void read_watch_marks(void) {
 			GfxTarget g = target_entry_as_gfx(t); const uint32_t hi = t->addr + (uint32_t)gfx_target_bpp(&g) * t->width * t->height;
 			if (a < t->addr || a >= hi) continue;
 			t->cpu_reads = 1;
-			fprintf(stderr, "    gpu: the game reads target %#x %ux%u on the CPU (at +%#x): read back after every scene from now on\n", t->addr, t->width, t->height, a - t->addr);
+			fprintf(stderr, "    gpu: the game reads target %#x %ux%u on the CPU (at +%#x): read back every frame it is drawn in from now on\n", t->addr, t->width, t->height, a - t->addr);
 		}
 	}
 }
@@ -3349,6 +3350,8 @@ static void readback_enqueue(TargetEntry *e) {
 		if (watch) { GfxTarget g = target_entry_as_gfx(e); gwatch_read_arm(e->addr, (uint32_t)gfx_target_bpp(&g) * e->width * e->height); }
 		return;
 	}   /* RECOMP_GPU_READBACK_ALL=1 (diagnosis): every scene's target, so guest memory holds what the console's would -- does the game read a target on the CPU the rule above misses? */
+	if (e->rb_frame == gpu_frame_no + 1) { e->rb_again = 1; return; }   /* one copy a frame: see readbacks_again */
+	e->rb_frame = gpu_frame_no + 1; e->rb_again = 0;
 	readbacks_complete(e->addr, e->addr + 1);   /* an older copy of this one first */
 	if (nreadbacks == MAXREADBACK) readbacks_complete(0, ~0u);
 	uint32_t n = kind_bytes(e->kind) * e->width * e->height;
@@ -3372,6 +3375,25 @@ static void readback_enqueue(TargetEntry *e) {
 	r->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
 	if (!r->fence) { SDL_ReleaseGPUTransferBuffer(gpu(), xb); nreadbacks--; return; }
 	n_readbacks++;
+}
+/* At present: the targets drawn again after their copy of this frame are copied once more, as they are now. A copy after
+ * each of a frame's scenes waited for the one before it: Uncharted's charcoal rubbing draws every dab as a scene of its
+ * own, 6-27 a frame into one 960x544 target, and once the read watch had marked that target the page ran at 8 fps
+ * (issue 24). A copy still on its way lands first, at a later present, so nothing waits here. */
+static void readbacks_again(void) {
+	for (int i = 0; i < ntargets; i++) {
+		TargetEntry *e = &targets[i]; if (!e->rb_again || (scene_open && scene_entry == e)) continue;   /* (a scene another thread is drawing into it now: that one's end copies it) */
+		int skip = 0;
+		for (int k = 0; k < nreadbacks; k++) skip |= readbacks[k].e == e;
+		if (skip) continue;
+		GfxTarget t = target_entry_as_gfx(e); const uint32_t hi = e->addr + (uint32_t)gfx_target_bpp(&t) * e->width * e->height;
+		for (int k = 0; k < ntargets; k++) {   /* memory another target has been drawn into since: that one's now */
+			TargetEntry *o = &targets[k]; if (o == e || !o->color || o->gen <= e->gen) continue;
+			GfxTarget ot = target_entry_as_gfx(o); skip |= o->addr < hi && o->addr + (uint32_t)gfx_target_bpp(&ot) * o->width * o->height > e->addr;
+		}
+		e->rb_again = 0; e->rb_frame = 0;
+		if (!skip) readback_enqueue(e);
+	}
 }
 void gfx_gpu_guest_writing(uint32_t addr, uint32_t len) {
 	/* BEFORE the bytes land: a target the GPU has drawn into since its last download goes to guest
@@ -6312,7 +6334,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 	static int stats = -1; if (stats < 0) stats = getenv("RECOMP_GPU_STATS") != 0;
 	render_scale_init();
 	hud_note_present(base);
-	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
+	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); readbacks_again(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
 	if (gpu() && fence_stats_on()) fence_stats_present();
 	if (stats) {
 		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;
