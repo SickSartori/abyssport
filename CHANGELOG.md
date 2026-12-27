@@ -49,6 +49,11 @@
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt
   only while there is a balance to keep, and Drake walks as on the Vita on the rest of a beam; a key or stick still held
   as the balance ends does nothing until it is let go.
+- **The photo camera and the sniper scope turned slowly with the mouse, whatever the sensitivity** (issue 24): with Direct
+  mouse aim the port turns the game's ordinary camera itself, but those two ask for the turn in another way, and all
+  they got was a slight push on the stick. Now, where no camera takes the mouse directly, it works as the right stick,
+  as F8 made it do by hand, and goes back to direct by itself. The ordinary view was checked here, and turns as before;
+  the photo camera and the scope have not been tried yet.
 - **A crash in the middle of the game** (issue 21, after almost three hours of play): when the memory of a texture came
   back with another of the same size and format but more mip levels, the port wrote those levels past the end of the
   graphics card's copy, made for the first one (with fewer levels, the old ones stayed in use). Each number of levels

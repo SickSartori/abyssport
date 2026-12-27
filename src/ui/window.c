@@ -271,6 +271,9 @@ int window_mouse_delta(float *dx, float *dy) {
 	if (!rel_on && !scripted) { *dx = *dy = 0; return 0; }
 	*dx = (rel_on ? x / 256.0f : 0) + ix; *dy = (rel_on ? y / 256.0f : 0) + iy; return 1;
 }
+/* the motion is nobody's (the hook's game is in a view that turns another way): dropped, and the right-stick stand-in has the
+ * mouse at once, where otherwise it waits for 0.3 s without a hook taking it */
+void window_mouse_pass(void) { __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); raw_taken_us = 0; }
 float window_mouse_sens(void) { return (float)settings_float("mouse_sens", 1.0); }
 int window_mouse_invert(void) { return settings_int("mouse_invert", 0) != 0; }
 /* direct mouse aim (raw look: a game's hook writing mouse counts into its camera, hooks.c), the menu's Mouse aim and F8

@@ -1352,6 +1352,11 @@ static void uc_camera_diag(void) {
 	last_cam = cam;
 	fprintf(stderr, "%s\n", line);
 }
+void window_mouse_pass(void);
+/* The photo camera and a scope never ask for a look velocity (issue 24): there the nudge below was all the mouse did, one slow
+ * speed whatever the sensitivity. After a few frames of motion no camera took, the mouse is window.c's right-stick stand-in,
+ * as with F8, until a camera asks again (uc_look_velocity, which that stick brings about in the ordinary view). */
+static int uc_untaken; enum { UC_UNTAKEN = 4 };
 static float uc_mx, uc_my; static int uc_age;   /* the mouse counts not yet turned (uc_mouse_look adds, uc_look_velocity spends; dropped if no camera takes them within a few frames: a cutscene) */
 void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	(void)reg;
@@ -1359,6 +1364,10 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	if (diag) uc_camera_diag();
 	if (uc_age++ > 3) uc_mx = uc_my = 0;
 	if (!window_raw_look()) return;
+	if (uc_untaken >= UC_UNTAKEN) {
+		if (diag && uc_untaken++ == UC_UNTAKEN) fprintf(stderr, "uc_mouse_look: no camera takes the mouse, the stick has it\n");
+		window_mouse_pass(); return;
+	}
 	float dx = 0, dy = 0;
 	window_mouse_delta(&dx, &dy);
 	if (dx == 0 && dy == 0) return;
@@ -1369,7 +1378,7 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	 * (FUN_8106677e, uc_look_velocity below), which then gets the mouse's exact amount. Here the stick only
 	 * has to point the mouse's way, past any dead zone, for the message to be sent at all. */
 	const float inv = window_mouse_invert() ? -1.0f : 1.0f;
-	uc_mx += dx; uc_my += dy * inv;
+	uc_mx += dx; uc_my += dy * inv; uc_untaken++;
 	float x, y; uint32_t bx = RD32(pad + 0x354), by = RD32(pad + 0x358); memcpy(&x, &bx, 4); memcpy(&y, &by, 4);
 	if (fabsf(dx) >= fabsf(dy)) x = dx > 0 ? 0.6f : -0.6f; else y = dy * inv > 0 ? 0.6f : -0.6f;
 	memcpy(&bx, &x, 4); memcpy(&by, &y, 4); WR32(pad + 0x354, bx); WR32(pad + 0x358, by);
@@ -1382,6 +1391,10 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
  * about 0.0015 rad (0.086 degrees) a count at sensitivity 1, any speed */
 void recomp_ihook_uc_look_velocity(Cpu *c, int reg) {
 	(void)reg;
+	if (uc_untaken >= UC_UNTAKEN) {   /* back from the stand-in: the mouse has the camera from the next frame; this one's turn, the stick's, would be a jerk of 4 degrees */
+		uc_untaken = 0; WR32(c->r[0] + 0x160, 0); WR32(c->r[0] + 0x164, 0); return;
+	}
+	uc_untaken = 0;
 	if (uc_mx == 0 && uc_my == 0) return;
 	const float k = window_mouse_sens() * 0.0015f;
 	float vx = uc_mx * k, vy = uc_my * k; uint32_t bx, by; memcpy(&bx, &vx, 4); memcpy(&by, &vy, 4);
