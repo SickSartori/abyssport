@@ -201,6 +201,14 @@ add_executable(vfetch_test tests/vfetch_test.c)
 target_include_directories(vfetch_test PRIVATE src/gfx)
 add_test(NAME vfetch COMMAND vfetch_test)
 
+# The textures the graphics card can't read as they are, decoded on the CPU: the fast whole-level decode against the
+# texel-by-texel one.
+add_executable(pvrtc_test tests/pvrtc_test.c src/gfx/usse.c src/platform/win32_compat.c src/platform/platform_win32.c)
+target_include_directories(pvrtc_test PRIVATE src/gfx src/recomp src/core src/platform "${CMAKE_SOURCE_DIR}")
+target_compile_options(pvrtc_test PRIVATE -w ${ABYSS_COMPAT})
+target_link_libraries(pvrtc_test PRIVATE pthread winmm ws2_32 bcrypt)
+add_test(NAME pvrtc COMMAND pvrtc_test)
+
 # The launcher: the first screen (the game ready or not, settings, controls, how the console's touch and tilt are
 # played on a PC); Play starts abyss. In the look of mc3port's and sm2port's launchers, on SDL3. A window program:
 # no console behind it.

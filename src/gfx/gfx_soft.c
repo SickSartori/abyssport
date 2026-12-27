@@ -493,28 +493,109 @@ static void pvrtc_decode_texel(const GfxTexture *t, const PvrtcGeom *g, int px, 
 	PvrtcCell c; pvrtc_gather(t, g, bx0, by0, &c);
 	pvrtc_cell_texel(&c, g->is2bpp, px, py, res);
 }
-/* the whole level into pw*ph RGBA bytes, cell by cell: the four blocks are fetched (Morton
- * addressing and all) and unpacked once per cell rather than once per texel, and every texel is
- * produced by the very pvrtc_cell_texel call pvrtc_decode_texel makes for it -- cell (bx0,by0)
- * covers px = bx0*sx + sx/2 + 0..sx-1 and py = by0*4 + 2 + 0..3 (mod the image), precisely the
- * texels pvrtc_decode_texel's walk-back maps to that cell. Returns 0 if a channel left 0..255
- * (cannot happen by the arithmetic above; checked so a byte image can never differ from the
- * per-texel path). */
-static int pvrtc_decode_rows(const GfxTexture *t, const PvrtcGeom *g, uint8_t *out, int by_lo, int by_hi) {   /* cell rows [by_lo, by_hi): every texel is written by exactly one cell, so row ranges can run at once */
-	int ok = 1;
-	for (int by0 = by_lo; by0 < by_hi; by0++) for (int bx0 = 0; bx0 < g->bw; bx0++) {
-		PvrtcCell c; pvrtc_gather(t, g, bx0, by0, &c);
-		for (int dy = 0; dy < 4; dy++) {
-			int py = (by0 * 4 + 2 + dy) % g->ph;
-			for (int dx = 0; dx < g->sx; dx++) {
-				int px = (bx0 * g->sx + g->sx / 2 + dx) % g->pw, res[4];
-				pvrtc_cell_texel(&c, g->is2bpp, px, py, res);
-				uint8_t *p = out + 4 * ((size_t)py * (size_t)g->pw + (size_t)px);
-				for (int k = 0; k < 4; k++) { ok &= res[k] >= 0 && res[k] <= 255; p[k] = (uint8_t)res[k]; }
-			}
+/* the whole level into pw*ph RGBA bytes, cell by cell, the very bytes pvrtc_decode_texel gives (tests/pvrtc_test.c
+ * compares them): cell (bx0,by0) covers px = bx0*sx + sx/2 + 0..sx-1 and py = by0*4 + 2 + 0..3 (mod the image), the
+ * texels pvrtc_decode_texel's walk-back maps to that cell. A block is fetched and unpacked once for the cells of a row
+ * instead of once per cell, and a cell is worked out two texels at a time in 16-bit lanes: ~1.5 ns a texel on one core
+ * where the texel-by-texel cell took ~22. Every value fits: a ramp tops out at 31 * 32 = 992, a weighted difference at
+ * 8 * 255. */
+typedef int16_t PvS __attribute__((vector_size(16)));   /* two RGBA texels */
+typedef uint8_t PvB __attribute__((vector_size(16)));
+typedef uint64_t PvQ __attribute__((vector_size(16)));
+typedef struct { PvS a, b; uint64_t w[4]; uint32_t lo; uint8_t mode, hard; } PvrtcUnpacked;   /* a, b: the two colours, twice, alpha doubled (the ramps then shift alike); w: 2bpp, a row's eight weights as bytes (the unstored ones junk) */
+#define PVRTC_W(m, v) ((m) ? (v) == 3 ? 8 : (v) ? 4 : 0 : (v) == 3 ? 8 : (v) == 2 ? 5 : (v) == 1 ? 3 : 0)   /* pvrtc_modulation's rep1 / rep0 */
+#define PVRTC_K(m, v) ((m) && (v) == 2 ? 0 : -1)                                                             /* its punch-through: alpha kept or 0 */
+#define PVRTC_P1(m, i) {{PVRTC_W(m, (i) & 3), PVRTC_W(m, (i) & 3), PVRTC_W(m, (i) & 3), PVRTC_W(m, (i) & 3), PVRTC_W(m, (i) >> 2), PVRTC_W(m, (i) >> 2), PVRTC_W(m, (i) >> 2), PVRTC_W(m, (i) >> 2)}, \
+	{-1, -1, -1, PVRTC_K(m, (i) & 3), -1, -1, -1, PVRTC_K(m, (i) >> 2)}}
+#define PVRTC_P4(m, i) PVRTC_P1(m, i), PVRTC_P1(m, (i) + 1), PVRTC_P1(m, (i) + 2), PVRTC_P1(m, (i) + 3)
+static const PvS pvrtc_pair[2][16][2] = { { PVRTC_P4(0, 0), PVRTC_P4(0, 4), PVRTC_P4(0, 8), PVRTC_P4(0, 12) }, { PVRTC_P4(1, 0), PVRTC_P4(1, 4), PVRTC_P4(1, 8), PVRTC_P4(1, 12) } };   /* 4bpp, by mode and two texels' 4 bits: their weights, and what of the result stays */
+static void pvrtc_unpack_row(const GfxTexture *t, const PvrtcGeom *g, const uint32_t *xi, int by, PvrtcUnpacked *o) {   /* g->bw blocks, and the first again after the last */
+	GfxTexture bt = *t; bt.width = (uint16_t)g->bw; bt.height = (uint16_t)g->bh;
+	uint32_t yi = texel_index(&bt, 0, (uint32_t)by);
+	for (int bx = 0; bx < g->bw; bx++) {
+		uint32_t at = t->data + 8u * (xi[bx] + yi), lo = RD32(at), hi = RD32(at + 4); PvrtcUnpacked *u = &o[bx]; int c[4];
+		pvrtc_unpack_color(hi, 0, g->is2, c); u->a = (PvS){c[0], c[1], c[2], 2 * c[3], c[0], c[1], c[2], 2 * c[3]};
+		pvrtc_unpack_color(hi, 1, g->is2, c); u->b = (PvS){c[0], c[1], c[2], 2 * c[3], c[0], c[1], c[2], 2 * c[3]};
+		u->lo = lo; u->mode = hi & 1; u->hard = g->is2 && ((hi >> 15) & 1);
+		if (!g->is2bpp) continue;
+		if (u->mode) {   /* (the marker bits as pvrtc_modulation reads them) */
+			if (lo & 1u) { u->mode = (lo & (1u << 20)) ? 3 : 2; lo = (lo & (1u << 21)) ? (lo | (1u << 20)) : (lo & ~(1u << 20)); }
+			lo = (lo & 2u) ? (lo | 1u) : (lo & ~1u);
+		}
+		for (int r = 0; r < 4; r += 2) {   /* two rows of eight: a bit each is 0 or 8; two bits every other texel are 3 for the low one plus 5 for the high one */
+			static const PvB one = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+			static const PvB low = {1, 0, 4, 0, 16, 0, 64, 0, 0, 1, 0, 4, 0, 16, 0, 64}, high = {2, 0, 8, 0, 32, 0, 128, 0, 0, 2, 0, 8, 0, 32, 0, 128};
+			PvB v = (PvB)((PvQ){(lo >> (8 * r)) & 255, (lo >> (8 * r + 8)) & 255} * 0x0101010101010101ull);
+			PvQ w = u->mode ? (PvQ)(((PvB)((v & low) == low) & 3) + ((PvB)((v & high) == high) & 5)) : (PvQ)((PvB)((v & one) == one) & 8);
+			u->w[r] = w[0]; u->w[r + 1] = w[1];
 		}
 	}
-	return ok;
+	o[g->bw] = o[0];
+}
+/* 2bpp: the eight weights of row dy of the cell whose left blocks are c[0] (upper) and c[1] (lower), as bytes; the
+ * texels a block doesn't store are their neighbours' average, as in pvrtc_modulation */
+static inline uint64_t pvrtc_weights_2bpp(const PvrtcUnpacked *const c[2], int dy) {
+	#define ROW(y) ((PvB)(PvQ){c[(y) >> 2][0].w[(y) & 3], c[(y) >> 2][1].w[(y) & 3]})
+	#define MODE(m) ((PvB)(PvQ){-(uint64_t)(l->mode == (m)), -(uint64_t)(l[1].mode == (m))})
+	int y = dy + 2; const PvrtcUnpacked *l = c[y >> 2];
+	PvB w = ROW(y);
+	if (l->mode | l[1].mode) {
+		PvB h = __builtin_shufflevector(w, w, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15) + __builtin_shufflevector(w, w, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14);
+		PvB v = ROW(y - 1) + ROW(y + 1);
+		PvB avg = (((h + v + 2) >> 2) & MODE(1)) | (((h + 1) >> 1) & MODE(2)) | (((v + 1) >> 1) & MODE(3));
+		PvB un = (PvB)((PvQ){0, 0} + ((y & 1) ? 0x00ff00ff00ff00ffull : 0xff00ff00ff00ff00ull)) & ~MODE(0);
+		w = (w & ~un) | (avg & un);
+	}
+	return ((PvQ)w)[0] >> 32 | ((PvQ)w)[1] << 32;
+	#undef ROW
+	#undef MODE
+}
+static inline __attribute__((always_inline)) int pvrtc_decode_rows_of(const GfxTexture *t, const PvrtcGeom *g, uint8_t *out, int by_lo, int by_hi, const int is2bpp) {
+	const int sx = is2bpp ? 8 : 4, down = is2bpp ? 2 : 1;
+	const PvS second = {0, 0, 0, 0, 1, 1, 1, 1}, rgb = {-1, -1, -1, 0, -1, -1, -1, 0};
+	PvrtcUnpacked *buf = malloc(2 * ((size_t)g->bw + 1) * sizeof *buf), *up = buf, *low = buf + g->bw + 1;
+	uint32_t xi[65536 / 4]; if (!buf) return 0;   /* (g->bw is a 16-bit width over 4 or 8) */
+	GfxTexture bt = *t; bt.width = (uint16_t)g->bw; bt.height = (uint16_t)g->bh;
+	for (int bx = 0; bx < g->bw; bx++) xi[bx] = texel_index(&bt, (uint32_t)bx, 0);
+	pvrtc_unpack_row(t, g, xi, by_lo, up);
+	for (int by0 = by_lo; by0 < by_hi; by0++) {
+		pvrtc_unpack_row(t, g, xi, (by0 + 1) % g->bh, low);
+		uint8_t *row[4]; for (int dy = 0; dy < 4; dy++) row[dy] = out + 4 * (size_t)g->pw * (size_t)((by0 * 4 + 2 + dy) % g->ph);
+		for (int bx0 = 0; bx0 < g->bw; bx0++) {
+			const PvrtcUnpacked *c[2] = {up + bx0, low + bx0}; int px0 = bx0 * sx + sx / 2;
+			/* the ramps: down the cell's left and right edges a row at a time, across a pair at a time */
+			PvS al = c[0]->a * 4, ar = c[0][1].a * 4, bl = c[0]->b * 4, br = c[0][1].b * 4;
+			const PvS dal = c[1]->a - c[0]->a, dar = c[1][1].a - c[0][1].a, dbl = c[1]->b - c[0]->b, dbr = c[1][1].b - c[0][1].b;
+			for (int dy = 0; dy < 4; dy++, al += dal, ar += dar, bl += dbl, br += dbr) {
+				PvS da = ar - al, db = br - bl, a = al * (int16_t)sx + da * second, b = bl * (int16_t)sx + db * second, res[4];
+				uint64_t w2 = is2bpp ? pvrtc_weights_2bpp(c, dy) : 0;
+				for (int k = 0; k < sx / 2; k++, a += da * 2, b += db * 2) {
+					const PvrtcUnpacked *q = &c[(dy + 2) >> 2][k >> is2bpp];   /* the block the pair lies in */
+					PvS w, keep = {-1, -1, -1, -1, -1, -1, -1, -1}, ca, cb;
+					if (is2bpp) w = (PvS)((PvQ){(w2 >> (16 * k)) & 255, (w2 >> (16 * k + 8)) & 255} * 0x0001000100010001ull);
+					else { const PvS *p = pvrtc_pair[q->mode][(q->lo >> (8 * ((dy + 2) & 3) + (k ? 0 : 4))) & 15]; w = p[0]; keep = p[1]; }
+					if (c[0]->hard) {   /* PVRTC-II's hard transition, as in pvrtc_cell_texel: the block's own colours, no ramp, no punch-through */
+						ca = q->a << 3 | ((q->a >> 2) & rgb) | ((q->a >> 1) & ~rgb); cb = q->b << 3 | ((q->b >> 2) & rgb) | ((q->b >> 1) & ~rgb);
+						res[k] = ca + ((w * (cb - ca)) >> 3);
+						continue;
+					}
+					ca = a >> down; cb = b >> down;
+					ca += ((ca >> 5) & rgb) | ((ca >> 4) & ~rgb); cb += ((cb >> 5) & rgb) | ((cb >> 4) & ~rgb);
+					res[k] = (ca + ((w * (cb - ca)) >> 3)) & keep;
+				}
+				PvB texels[2];
+				for (int k = 0; k < sx / 4; k++) texels[k] = __builtin_shufflevector((PvB)res[2 * k], (PvB)res[2 * k + 1], 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30);
+				if (bx0 < g->bw - 1) memcpy(row[dy] + 4 * px0, texels, 4 * sx);
+				else { memcpy(row[dy] + 4 * px0, texels, 2 * sx); memcpy(row[dy], (uint8_t *)texels + 2 * sx, 2 * sx); }   /* the last cell wraps to the row's start */
+			}
+		}
+		PvrtcUnpacked *r = up; up = low; low = r;
+	}
+	free(buf);
+	return 1;
+}
+static int pvrtc_decode_rows(const GfxTexture *t, const PvrtcGeom *g, uint8_t *out, int by_lo, int by_hi) {   /* cell rows [by_lo, by_hi): every texel is written by exactly one cell, so row ranges can run at once. 0: no memory for the unpacked rows */
+	return g->is2bpp ? pvrtc_decode_rows_of(t, g, out, by_lo, by_hi, 1) : pvrtc_decode_rows_of(t, g, out, by_lo, by_hi, 0);
 }
 static int pvrtc_decode_image(const GfxTexture *t, const PvrtcGeom *g, uint8_t *out) { return pvrtc_decode_rows(t, g, out, 0, g->bh); }
 /* a small pool for one caller's whole-image decodes -- the GPU backend's texture uploads, on the render thread
@@ -562,7 +643,7 @@ static void pvrtc_job(void *arg, int chunk) {
 }
 static int pvrtc_decode_image_par(const GfxTexture *t, const PvrtcGeom *g, uint8_t *out) {
 	PvrtcJob j = { t, g, out, 4, 1 };   /* 4 cell rows (16 texel rows) a chunk */
-	if ((size_t)g->bw * (size_t)g->bh < 1024) return pvrtc_decode_image(t, g, out);   /* (a small level: not worth waking anyone) */
+	if ((size_t)g->bw * (size_t)g->bh < 2048) return pvrtc_decode_image(t, g, out);   /* (a small level: not worth waking anyone) */
 	dec_parallel((g->bh + j.rows - 1) / j.rows, pvrtc_job, &j);
 	return j.ok;
 }
@@ -678,7 +759,7 @@ static int tc_verify(TcEntry *e, const GfxTexture *t, const PvrtcGeom *g) {
 	if (!room) return 0;
 	uint8_t *img = malloc(need);
 	uint64_t t0 = tc_log ? now_ns() : 0;
-	if (img && !pvrtc_decode_image(t, g, img)) { fprintf(stderr, "    soft texcache: %#x fmt %#x %ux%u decoded out of range, not cached\n", t->data, t->format, t->width, t->height); free(img); img = 0; }
+	if (img && !pvrtc_decode_image(t, g, img)) { fprintf(stderr, "    soft texcache: %#x fmt %#x %ux%u not decoded, not cached\n", t->data, t->format, t->width, t->height); free(img); img = 0; }
 	if (img && tc_log) fprintf(stderr, "    soft texcache: decoded %#x fmt %#x %ux%u layout %u (%dx%d texels, %zu KB) in %.2f ms\n", t->data, t->format, t->width, t->height, (t->u_mode >> 4) & 3, g->pw, g->ph, need >> 10, (now_ns() - t0) / 1e6);
 	if (img && tc_check) {
 		uint32_t bad = 0;
@@ -888,9 +969,12 @@ int gfx_texture_blocks(const GfxTexture *t, uint8_t *out) {
 	GfxTexture bt = *t; bt.width = (uint16_t)((t->width + 3) / 4); bt.height = (uint16_t)((t->height + 3) / 4);   /* block_index's view, built once */
 	uint32_t nbx = bt.width ? bt.width : 1, nby = bt.height ? bt.height : 1;
 	int layout = (t->u_mode >> 4) & 3;
+	uint32_t xi[65536 / 4]; if (layout == 1 || layout == 2) for (uint32_t bx = 0; bx < nbx; bx++) xi[bx] = texel_index(&bt, bx, 0);   /* (every layout's index is a column's part plus a row's) */
 	for (uint32_t by = 0; by < nby; by++) {
 		if (layout != 1 && layout != 2) { memcpy(out, G(t->data + bsz * texel_index(&bt, 0, by)), (size_t)bsz * nbx); out += bsz * nbx; continue; }   /* linear: a row of blocks is contiguous */
-		for (uint32_t bx = 0; bx < nbx; bx++, out += bsz) memcpy(out, G(t->data + bsz * texel_index(&bt, bx, by)), bsz);
+		uint32_t yi = texel_index(&bt, 0, by);
+		if (bsz == 16) for (uint32_t bx = 0; bx < nbx; bx++, out += 16) memcpy(out, G(t->data + 16 * (xi[bx] + yi)), 16);
+		else for (uint32_t bx = 0; bx < nbx; bx++, out += 8) memcpy(out, G(t->data + 8 * (xi[bx] + yi)), 8);
 	}
 	return (int)bsz;
 }
@@ -1022,9 +1106,10 @@ void gfx_decode_texture_rgba8(const GfxTexture *t, uint8_t *out) {
 		 * /255 then *255+0.5 of a 0..255 integer is that integer. RECOMP_SOFT_PVRTC_SLOW=1: the
 		 * per-texel path, as before. */
 		PvrtcGeom g = pvrtc_geom(t, base == 0x80000000u || base == 0x82000000u);
-		uint8_t *img = malloc(4u * (size_t)g.pw * (size_t)g.ph);
+		int same = g.pw == (int)w && g.ph == (int)h;   /* the image is the level itself: straight into it */
+		uint8_t *img = same ? out : malloc(4u * (size_t)g.pw * (size_t)g.ph);
 		if (img && pvrtc_decode_image_par(t, &g, img)) {
-			for (uint32_t y = 0; y < h; y++) {
+			if (!same) for (uint32_t y = 0; y < h; y++) {
 				int py = (int)(((y + 0.5f) / h) * g.ph); py = ((py % g.ph) + g.ph) % g.ph;
 				const uint8_t *row = img + 4 * ((size_t)py * (size_t)g.pw); uint8_t *p = out + 4 * ((size_t)y * w);
 				if (g.pw == (int)w) memcpy(p, row, 4u * w);
@@ -1032,7 +1117,7 @@ void gfx_decode_texture_rgba8(const GfxTexture *t, uint8_t *out) {
 			}
 			fast = 1;
 		}
-		free(img);
+		if (!same) free(img);
 	}
 	if (!fast) { decode_rgba8_generic(t, out); return; }
 	static int check = -1; if (check < 0) check = getenv("RECOMP_GPU_DECODE_CHECK") != 0;

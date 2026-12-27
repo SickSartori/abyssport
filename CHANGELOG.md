@@ -11,6 +11,15 @@
   time on an NVIDIA laptop, and went from 30 to over 50 frames per second on the same laptop's Intel graphics. It
   applies at once and changes nothing at 1x.
 
+### Changed
+
+- **Shorter stutters on entering a new scene**: many of the game's textures are in a format PC graphics cards can't
+  read, so the processor decodes them as they first appear, dozens in one frame. That decoding is now more than five
+  times faster, with the same picture to the last bit. On a laptop the first frame of a scene of chapter 5 went from
+  about 80 to 45 ms, and one of chapter 4 from about 110 to 50; with the decoding held to two threads, closer to a small
+  processor, the one of chapter 5 went from about 130 to 65. Shorter, not gone: the rest of such a frame has other
+  causes.
+
 ### Fixed
 
 - **Broken letters and geometry on Radeon RX 400 and RX 500 cards** (issues 4, 10 and 15): their driver's shader
