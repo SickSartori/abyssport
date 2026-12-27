@@ -8,6 +8,7 @@
  * runtime/core/hooks.h. Each one is this game's own feature, named for the guest function it hooks.
  */
 #include "hooks.h"
+#include "achievements.h"
 #include "../ui/menunav.h"
 
 /* Uncharted at 60 fps: characters ran in place at the end of a log (Dante on every flat log, Drake now
@@ -62,7 +63,7 @@ void recomp_hook_uc_shake(Cpu *c) {
 void recomp_ihook_uc_debug_menu(Cpu *c, int reg) {
 	static int on = -1;
 	if (on < 0) { const char *e = getenv("RECOMP_DEBUG_MENU"); on = e && *e ? *e != '0' : settings_int("debug_menu", 0) != 0;
-	              if (on) fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); }
+	              if (on) { fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); achievements_casual("debug_menu"); } }
 	if (on && reg == 0) c->r[0] = 0;
 }
 /* Skip the intro: the game object's constructor (1.00: fn_81000f2c) clears its byte +0x1581 at 0x8100120e (strb r6,

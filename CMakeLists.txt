@@ -104,6 +104,7 @@ configure_file(res/version.h.in "${CMAKE_BINARY_DIR}/generated/abyss_version.h" 
 # The runtime is adapted from Project Nativ.
 set(ABYSS_C_SOURCES
     src/audio/ngs.c
+    src/core/achievements.c
     src/core/apputil.c
     src/core/fios.c
     src/core/hle.c
@@ -208,6 +209,13 @@ target_include_directories(pvrtc_test PRIVATE src/gfx src/recomp src/core src/pl
 target_compile_options(pvrtc_test PRIVATE -w ${ABYSS_COMPAT})
 target_link_libraries(pvrtc_test PRIVATE pthread winmm ws2_32 bcrypt)
 add_test(NAME pvrtc COMMAND pvrtc_test)
+
+# The game's trophies on their way to RecompLauncher.
+add_executable(achievements_test tests/achievements_test.c src/core/achievements.c)
+target_include_directories(achievements_test PRIVATE src/core "${CMAKE_BINARY_DIR}/generated")
+target_compile_options(achievements_test PRIVATE -w)
+target_link_libraries(achievements_test PRIVATE pthread)
+add_test(NAME achievements COMMAND achievements_test)
 
 # The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
 find_package(Python3 COMPONENTS Interpreter)

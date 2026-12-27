@@ -109,6 +109,7 @@ higher internal resolution (the port goes up to six times the Vita's).
 - **The game's menus with a controller or the arrows**: the console's menus are touch only; here the D-pad or the
   arrow keys move through them and Cross / A or Space presses.
 - **Saved games** are written and read back, in the game's own format.
+- **Trophies**: started from RecompLauncher, the game's 55 trophies are its Recomp Achievements (from 0.1.4).
 
 ## Requirements
 

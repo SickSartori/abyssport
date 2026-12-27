@@ -23,6 +23,7 @@
 #include "savedlg.h"
 #include "../launcher/game_texts.h"
 #include "settings.h"
+#include "achievements.h"
 
 /* ---- common dialogs: one that was opened finishes at once with an OK result, as if the player
  * confirmed it; each kind has its own state (a dialog never opened reports NONE). The save-data
@@ -422,8 +423,11 @@ void savedlg_answer(int seq, int choice) {
 	pthread_mutex_unlock(&sd_mu);
 }
 
-/* ---- trophies: a context and a handle that accept everything */
+/* ---- trophies: a context and a handle that accept everything. Uncharted asks for a trophy only once Init and CreateContext
+ * have succeeded, from a thread of its job system, and keeps in its own save which ones it has given */
+static void h_trophy_init(Cpu *c) { achievements_start(); RET(0); }
 static void h_trophy_create(Cpu *c) { if (A0) WR32(A0, 1); RET(0); }
+static void h_trophy_unlock(Cpu *c) { achievements_trophy(A2); if (A3) WR32(A3, 0xffffffffu); RET(0); }   /* (context, handle, id, *platinum: -1, not this time) */
 
 /* system events (suspend/resume and the like): none ever arrives; the real call returns an error
  * when the queue is empty, which ends a game's drain loop */
@@ -554,5 +558,8 @@ const HleEntry hle_apputil[] = {
 	{"sceAppUtilSaveDataDataRemove", h_save_data_remove},
 	{"sceNpTrophyCreateContext", h_trophy_create},
 	{"sceNpTrophyCreateHandle", h_trophy_create},
+	{"sceNpTrophyInit", h_trophy_init},
+	{"sceNpTrophyUnlockTrophy", h_trophy_unlock},
+	{"sceNpTrophyDestroyContext", h_zero}, {"sceNpTrophyDestroyHandle", h_zero}, {"sceNpTrophyTerm", h_zero},
 	{0, 0},
 };

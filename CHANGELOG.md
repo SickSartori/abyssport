@@ -10,6 +10,10 @@
   softer, and lighter for the graphics card. In a view of chapter 5 at 2x and 60 frames per second it took 40% less
   time on an NVIDIA laptop, and went from 30 to over 50 frames per second on the same laptop's Intel graphics. It
   applies at once and changes nothing at 1x.
+- **The game's trophies as Recomp Achievements** (issue 28): started from RecompLauncher, abyssport tells it each of the
+  game's 55 trophies as you earn it, and the launcher's list for the game shows the notice and keeps it. The trophies a
+  save already has are sent too, as earned before: the game gave them up to now, but nobody was told. The debug menu
+  makes them Casual, out of the rankings. Tried here with a stand-in for the launcher, not with RecompLauncher itself.
 
 ### Changed
 
