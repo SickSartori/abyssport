@@ -1378,10 +1378,12 @@ def main():
     out += [f"\tcase 0x{f.entry:x}u:" for f in fns if f.arm]
     out.append("\t\treturn 1;" if any(f.arm for f in fns) else "")
     out.append("\tdefault: return 0;\n\t}\n}")
-    out.append(f"GuestFn recomp_lookup{sfx}(uint32_t a) {{")
-    out.append("\tswitch (a) {")
-    out += [f"\tcase 0x{f.entry:x}u: return fn_{f.entry:08x};" for f in fns]
-    out.append("\tdefault: return 0;\n\t}\n}")
+    # (not a switch: over the game's 32,000 functions clang took 50 s on it, and each call up to four times longer)
+    out.append("static const struct { uint32_t entry; GuestFn fn; } functions[] = {")
+    out += [f"\t{{0x{f.entry:x}u, fn_{f.entry:08x}}}," for f in sorted(fns, key=lambda f: f.entry)]
+    out.append(f"}};\nGuestFn recomp_lookup{sfx}(uint32_t a) {{\n\tuint32_t i = 0, n = sizeof functions / sizeof *functions;")
+    out.append("\tfor (uint32_t half; n > 1; n -= half) { half = n / 2; if (functions[i + half].entry <= a) i += half; }")
+    out.append("\treturn functions[i].entry == a ? functions[i].fn : 0;\n}")
     if mod:
         out.append("void recomp_register_module(const char *name, GuestFn (*lookup)(uint32_t), const char *(*import_name)(uint32_t), int (*is_arm)(uint32_t));")
         out.append(f'__attribute__((constructor)) static void register_{mod}(void) {{ recomp_register_module("{mod}", recomp_lookup{sfx}, recomp_import_name{sfx}, recomp_is_arm{sfx}); }}')

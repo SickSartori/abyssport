@@ -19,6 +19,9 @@
   about 80 to 45 ms, and one of chapter 4 from about 110 to 50; with the decoding held to two threads, closer to a small
   processor, the one of chapter 5 went from about 130 to 65. Shorter, not gone: the rest of such a frame has other
   causes.
+- **Making the game takes less time**: the compiling went from 120 to 93 seconds on a PC with 16 threads. The list of
+  the game's 32,000 functions was written in a way the compiler took almost a minute on; now it takes a second, and
+  looking a function up while you play is faster as well. A game already made keeps its own list, which works as before.
 - **On RecompLauncher** the game's page says that Play goes straight into the game, and what PC and disk space it needs.
 
 ### Fixed
