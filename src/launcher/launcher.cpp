@@ -120,6 +120,7 @@ struct Texts {
     // the first run: where the firmware file comes from (Sony's page for the Vita's system software)
     const char *pup_where, *pup_get;
     const char *change_copy;   // Play: another copy of the game (US or European), made again
+    const char *play_outdated; // Play, after an update whose compiling failed or was cancelled: the program the old version made
     // the update check (mc3port's): About's row, the notice over Play, the setting
     const char *checking, *up_to_date, *update_found, *update_sub, *update_open, *update_title, *update_lead, *update_page,
         *update_portable_note, *update_later, *check_updates, *check_updates_detail;
@@ -218,7 +219,7 @@ const Texts kItalian = {
     "Schema dei comandi", "Come si fanno le azioni del touch: come sulla console portatile, o lo schema della PS TV, solo tasti. Dal prossimo avvio",
     {"Chiedi", "Standard", "PS TV"},
     "Il file si scarica dal sito di Sony: l'aggiornamento del sistema PS Vita 3.74.", "Scarica da Sony",
-    "Cambia copia",
+    "Cambia copia", "Gioca con la versione di prima",
     "Cerco una versione nuova...", "Questa è l'ultima versione", "È uscito abyssport %s", "Sulla pagina della release, con le novità", "Apri",
     "NUOVA VERSIONE", "È uscito abyssport %s. Le novità:", "APRI LA PAGINA", "Questa copia è portatile: scarica la nuova versione dalla pagina della release.",
     "Più tardi", "Aggiornamenti", "Cerca un nuovo abyssport su GitHub quando si apre il launcher",
@@ -317,7 +318,7 @@ const Texts kEnglish = {
     "Controller layout", "How the touch screen's actions are done: as on the handheld, or the PS TV's own layout, buttons only. Next start",
     {"Ask", "Standard", "PS TV"},
     "The file comes from Sony's website: the PS Vita system update 3.74.", "Get it from Sony",
-    "Change copy",
+    "Change copy", "Play the previous version",
     "Looking for a new version...", "This is the latest version", "abyssport %s is out", "On the release page, with what is new", "Open",
     "NEW VERSION", "abyssport %s is out. What is new:", "OPEN THE PAGE", "This copy is portable: download the new version from the release page.",
     "Later", "Updates", "Look for a new abyssport on GitHub when the launcher opens",
@@ -421,7 +422,7 @@ const Texts kPortuguese = {
     "Layout dos comandos", "Como as ações de toque são feitas: como no portátil, ou o layout do PS TV, só botões. No próximo início",
     {"Perguntar", "Padrão", "PS TV"},
     "O arquivo é baixado do site da Sony: a atualização do sistema PS Vita 3.74.", "Baixar da Sony",
-    "Trocar cópia",
+    "Trocar cópia", "Jogar a versão anterior",
     "Procurando uma versão nova...", "Esta é a versão mais recente", "Saiu o abyssport %s", "Na página da versão, com as novidades", "Abrir",
     "NOVA VERSÃO", "Saiu o abyssport %s. Novidades:", "ABRIR A PÁGINA", "Esta cópia é portátil: baixe a nova versão na página da versão.",
     "Mais tarde", "Atualizações", "Procurar um novo abyssport no GitHub ao abrir o launcher",
@@ -520,7 +521,7 @@ const Texts kSpanish = {
     "Esquema de los controles", "Cómo se hacen las acciones táctiles: como en la portátil, o el esquema de PS TV, solo botones. Al próximo inicio",
     {"Preguntar", "Estándar", "PS TV"},
     "El archivo se descarga de la web de Sony: la actualización del sistema PS Vita 3.74.", "Descargar de Sony",
-    "Cambiar copia",
+    "Cambiar copia", "Jugar a la versión anterior",
     "Buscando una versión nueva...", "Es la última versión", "Ha salido abyssport %s", "En la página de la versión, con las novedades", "Abrir",
     "NUEVA VERSIÓN", "Ha salido abyssport %s. Novedades:", "ABRIR LA PÁGINA", "Esta copia es portátil: descarga la nueva versión de la página de la versión.",
     "Más tarde", "Actualizaciones", "Buscar un abyssport nuevo en GitHub al abrir el launcher",
@@ -990,6 +991,7 @@ private:
 
     fs::path exe_directory_, game_directory_, program_;
     bool game_ready_ = false, program_ready_ = false, pad_connected_ = false;
+    bool outdated_ = false;     // the program there was compiled by another version: played only if compiling it again fails
     bool tools_ready_ = false;  // the release: Python, the tools, the runtime and the compiler beside the launcher
 
     // The first run, on a worker thread: everything under setup_lock_ is shared with it. The dialogs' answers too
@@ -1470,11 +1472,12 @@ void Launcher::find_game() {
     program_ready_ = fs::exists(program_, error);
     tools_ready_ = fs::exists(files_directory() / "python" / "python.exe", error) && fs::exists(files_directory() / "tools" / "make_game.py", error) &&
                    fs::exists(files_directory() / "runtime" / "lib" / "libabyssrt.a", error);
-    // After an update the program is still the one the old version compiled, without what is new: not ready until Prepare
-    // compiles it again (tools/build_game.py leaves its version with the objects).
+    // After an update the program is still the one the old version compiled, without what is new: compiled again first
+    // (run). tools/build_game.py leaves the version beside it; none: 0.1.3 and before.
     const auto version = [](const fs::path& path) { std::string line; std::ifstream file(path); std::getline(file, line); return line; };
     const std::string current = version(files_directory() / "runtime" / "version");
-    if (tools_ready_ && !current.empty() && version(game_directory_ / "obj" / "version") != current) program_ready_ = false;
+    outdated_ = tools_ready_ && game_ready_ && program_ready_ && !current.empty() && version(fs::path(program_) += ".version") != current;
+    if (outdated_) program_ready_ = false;
 }
 
 // --- the first run: the game made from the player's copy ---
@@ -1723,6 +1726,7 @@ void Launcher::setup_rows() {
         hold.lock();
     }
     if (running) {
+        if (game_ready_ && !change_copy_) lead(t.compile_only);   // why the player waits
         const float now = static_cast<float>(ImGui::GetTime());
         const ImVec2 a(origin_.x, origin_.y + cursor_);
         text(body_bold_, px(21), a, kInk, t.steps[setup_step_]);
@@ -1792,7 +1796,7 @@ void Launcher::start_game() {
     HANDLE log = CreateFileW((logs / "abyss.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log != INVALID_HANDLE_VALUE) {   // the log's first lines: where the player's files are, and what happened to old saves
         const auto folder = data_directory_.u8string();
-        const std::string head = "abyssport " ABYSS_VERSION ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + saves_note_;
+        const std::string head = "abyssport " ABYSS_VERSION + std::string(outdated_ ? " (the game compiled by an older version)" : "") + ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + saves_note_;
         DWORD written = 0;
         WriteFile(log, head.data(), static_cast<DWORD>(head.size()), &written, nullptr);
     }
@@ -1826,7 +1830,7 @@ void Launcher::start_game() {
         WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
         CloseHandle(log);
     }
-    if (exit_code == 6) {  // the player quit the game, not back to the launcher (window.c): it closes as well
+    if (exit_code == 6 || (outdated_ && exit_code == 3)) {  // the player quit the game, not back to the launcher (window.c; 3 up to 0.1.3): it closes as well
         done_ = true;
         return;
     }
@@ -2255,11 +2259,16 @@ void Launcher::page_play() {
     std::string detail = "Uncharted: Golden Abyss \xC2\xB7 " + title_id_;
     if (!game_version_.empty()) detail += " \xC2\xB7 " + game_version_;
     if (tools_ready_ && (!ready || change_copy_)) {   // a release: the launcher makes the game itself
-        if (game_ready_ && !change_copy_ && status(true, t.game_ok, detail.c_str(), t.change_copy, "##game")) {
+        if (game_ready_ && !change_copy_ && status(true, t.game_ok, detail.c_str(), setup_running_ ? nullptr : t.change_copy, "##game")) {
             change_copy_ = true;
             chosen_copy_.clear();
         }
         setup_rows();
+        if (outdated_ && !change_copy_ && !setup_running_) {   // compiling failed or was cancelled: never without a game
+            cursor_ += px(6);
+            if (small_button(t.play_outdated, ImVec2(origin_.x, origin_.y + cursor_), "##outdated")) play_ = true;
+            cursor_ += px(48);
+        }
         if (change_copy_ && !setup_running_) {   // back to the game as it is
             cursor_ += px(6);
             if (small_button(t.cancel, ImVec2(origin_.x, origin_.y + cursor_), "##keepcopy")) { change_copy_ = false; chosen_copy_.clear(); }
@@ -3690,6 +3699,8 @@ int Launcher::run() {
         chosen_pup_ = std::strchr(prepare, '|') + 1;
         start_setup();
         prepare_auto_ = true;
+    } else if (outdated_ && !shot) {
+        start_setup();   // (once a start: after a failure or Cancel the page offers it again, or the old program)
     }
     if (const char* item = std::getenv("ABYSS_LAUNCHER_HOW")) {  // a scene of "how to play", held, 1.6 s into its loop at the shot
         how_item_ = std::clamp(std::atoi(item), 0, 8);

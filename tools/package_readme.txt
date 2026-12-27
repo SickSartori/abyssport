@@ -73,8 +73,8 @@ UPDATING
 --------
 
 Your saves and the game already made are kept in every case. The
-launcher then asks for Prepare once: it only compiles the game again,
-about 6 minutes, without your copy.
+launcher then compiles the game again by itself, once: about 6 minutes,
+without your copy.
 
 Installer: run the new installer; it installs over the old version and
 removes the files the old version had that this one no longer uses.

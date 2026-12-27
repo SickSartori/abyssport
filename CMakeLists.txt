@@ -209,6 +209,12 @@ target_compile_options(pvrtc_test PRIVATE -w ${ABYSS_COMPAT})
 target_link_libraries(pvrtc_test PRIVATE pthread winmm ws2_32 bcrypt)
 add_test(NAME pvrtc COMMAND pvrtc_test)
 
+# The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME build_game COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tests/build_game_test.py" "${CMAKE_SOURCE_DIR}/toolchain/llvm-mingw")
+endif()
+
 # The launcher: the first screen (the game ready or not, settings, controls, how the console's touch and tilt are
 # played on a PC); Play starts abyss. In the look of mc3port's and sm2port's launchers, on SDL3. A window program:
 # no console behind it.

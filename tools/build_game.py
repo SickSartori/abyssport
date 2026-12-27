@@ -9,13 +9,14 @@
   <program>          the abyss.exe to write; the runtime's DLLs (FFmpeg) are copied beside it
 
 The same flags as CMakeLists.txt gives the abyssgame library, and the same libraries as its link of abyss. Objects go
-to <recomp folder>/obj; one newer than its source is kept, so a run that stopped resumes. Prints "  k/N" as each file
-is compiled.
+to <recomp folder>/obj; one newer than its source and compiled with the same headers and flags is kept, so a run that
+stopped resumes, and an update that changes neither only links. The program is replaced once the new one is whole; the
+runtime's version goes beside it last, for the launcher. Prints "  k/N" as each file is compiled.
 """
 import concurrent.futures
 import ctypes
-import filecmp
 import glob
+import hashlib
 import os
 import shutil
 import subprocess
@@ -60,15 +61,14 @@ def main():
         if not os.path.isfile(f): die(f"the runtime is incomplete: {f} is missing")
 
     obj_dir = os.path.join(recomp, "obj"); os.makedirs(obj_dir, exist_ok=True)
-    # The runtime's version stays with the objects, for the launcher (find_game): after an update the program is still the
-    # old version's. It goes first, then its objects, so whatever is there belongs to the version written.
-    current, built = os.path.join(runtime, "version"), os.path.join(obj_dir, "version")
-    if os.path.isfile(current) and not (os.path.isfile(built) and filecmp.cmp(current, built, shallow=False)):
-        for f in [program] + glob.glob(os.path.join(glob.escape(obj_dir), "*.o")):
-            if os.path.isfile(f): os.remove(f)
-        shutil.copyfile(current, built)
+    made_with, inputs = os.path.join(obj_dir, "made-with"), hashlib.sha256(" ".join(CFLAGS).encode())
+    for f in ("rt.h", "win32_compat.h"):
+        with open(os.path.join(include, f), "rb") as header: inputs.update(header.read())
+    if not (os.path.isfile(made_with) and open(made_with).read() == inputs.hexdigest()):   # none: 0.1.3 and before
+        for o in glob.glob(os.path.join(glob.escape(obj_dir), "*.o")): os.remove(o)
+        with open(made_with, "w") as f: f.write(inputs.hexdigest())
     objects = [os.path.join(obj_dir, os.path.basename(s)[:-2] + ".o") for s in sources]
-    todo = [(s, o) for s, o in zip(sources, objects) if not (os.path.isfile(o) and os.path.getmtime(o) > max(os.path.getmtime(s), os.path.getmtime(os.path.join(include, "rt.h"))))]
+    todo = [(s, o) for s, o in zip(sources, objects) if not (os.path.isfile(o) and os.path.getmtime(o) > os.path.getmtime(s))]
     env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ.get("PATH", ""))
 
     def compile_one(job):
@@ -98,7 +98,9 @@ def main():
         sys.stdout.write(r.stdout[-4000:]); die("linking failed")
     os.replace(tmp, program)
     for dll in glob.glob(os.path.join(glob.escape(os.path.join(runtime, "bin")), "*.dll")):
-        shutil.copyfile(dll, os.path.join(os.path.dirname(program), os.path.basename(dll)))
+        to = os.path.join(os.path.dirname(program), os.path.basename(dll))
+        shutil.copyfile(dll, to + ".new"); os.replace(to + ".new", to)
+    if os.path.isfile(os.path.join(runtime, "version")): shutil.copyfile(os.path.join(runtime, "version"), program + ".version")
     print("done:", program, flush=True)
 
 
