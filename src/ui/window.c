@@ -1127,6 +1127,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			/* fullscreen however it was entered or left -- the window's own button (macOS's green one), the OS's
 			 * shortcut, the menu -- is the setting: the next game starts the same way */
 			if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN || e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) swap_dirty = 1;
+			if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) fprintf(stderr, "window: full screen %s\n", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? "on" : "off");   /* (a report about it, issue 30, came with a log that didn't say when) */
 			if ((e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) && settings_int("fullscreen", 0) != (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)) {
 				settings_set_int("fullscreen", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN); settings_save();
 			}
@@ -1558,6 +1559,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 		uint64_t t_blit2 = now_us();
 		if (wlock && !hold_swap) gfx_lock_enter();
 		if (got_swap && ww && wh) { win_pw = ww; win_ph = wh; }
+		if (!got_swap) { static int told; if (told < 10) { told++; fprintf(stderr, "window: no swapchain image (%s)\n", SDL_GetError()); } }
+		static int refused; refused = swap || (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) ? 0 : refused + 1;
+		if (refused) swap_dirty = 1;   /* the next acquire makes the swapchain again (cmake/patch_sdl.cmake) */
 		/* the frame to show, picked after the drawable wait: whatever the game flipped while this loop
 		 * waited for vsync goes out now, not a refresh later */
 		pthread_mutex_lock(&lock);
@@ -1638,6 +1642,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 		}
 		frame_fence[frame_fi] = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); frame_fi = (frame_fi + 1) % 3;   /* vsync via the swapchain paces this loop; the fence is for the poll above, frames_in_flight on */
 		if (wlock) gfx_lock_leave();
+		if (refused > 3) SDL_Delay(100);   /* a driver that keeps refusing: a swapchain made at every frame left the game 10-20 fps */
 		uint64_t t_blit3 = now_us();
 		{	/* each newly shown GPU frame: the flip -> submit time, plus the compositor and scan-out estimate,
 			 * into the automatic A/V sync's picture term (av_video_ms); RECOMP_LATENCY_LOG=1 prints the

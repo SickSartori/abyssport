@@ -55,10 +55,12 @@ set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(zlib)
 
 # SDL3 (zlib licence): the window, the GPU API the renderer draws through, audio output, controllers and sensors.
-# Downloaded at configure time, pinned by version and hash, linked statically.
+# Downloaded at configure time, pinned by version and hash, linked statically; its Vulkan renderer changed for full
+# screen on a Radeon (cmake/patch_sdl.cmake).
 FetchContent_Declare(SDL3
     URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
     URL_HASH SHA256=f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f
+    PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_sdl.cmake"
 )
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
