@@ -29,20 +29,20 @@
 The game's ARM code is recompiled ahead of time into a Windows program, with a runtime that stands in for the Vita's
 system and hardware. It is not an emulator: once prepared, the game is a program of your PC.
 
-Nothing of the game ships. You need your own copy of the game version 1.00, the US release PCSA00029 or the
-European one PCSF00012, and the Vita firmware update file (PUP).
+Nothing of the game ships. You need your own copy of the game version 1.00, the US release PCSA00029 or one of
+the European ones, PCSF00001 and PCSF00012, and the Vita firmware update file (PUP).
 
-**Status: early.** The game starts, a new campaign begins and the prologue plays; nothing has been played through
-yet. See [Known issues](#known-issues).
+**Status: early.** Players report getting far into the story, one having completed it; here only parts of it have been
+tried. See [Known issues](#known-issues).
 
 ## How to play
 
 1. Run the installer, `abyssport-<version>-windows-x64-setup.exe` (it installs for your user only, without
    administrator rights), or unzip `abyssport-<version>-windows-x64.zip` anywhere. Either way you need about 9 GB
    free.
-2. Open `abyssport.exe`. The first time it asks for your copy of the game (the `PCSA00029` or `PCSF00012` folder
-   copied off the console, with its licence `sce_sys/package/work.bin`) and the firmware file `PSVUPDAT.PUP`
-   (system update 3.74).
+2. Open `abyssport.exe`. The first time it asks for your copy of the game (the `PCSA00029`, `PCSF00001` or
+   `PCSF00012` folder copied off the console, with its licence `sce_sys/package/work.bin`) and the firmware file
+   `PSVUPDAT.PUP` (system update 3.74).
 3. Press **Prepare**. Once only, about 15 minutes: the game is decrypted, its code recompiled to C and compiled on
    your PC with the compiler that comes with the release. Nothing is installed in the system and nothing is
    downloaded.
@@ -116,8 +116,8 @@ higher internal resolution (the port goes up to six times the Vita's).
 - Windows 10 version 1903 or later, 64-bit.
 - A graphics card with Direct3D 12 or Vulkan.
 - About 9 GB of free disk space.
-- Your own copy of Uncharted: Golden Abyss version **1.00**, the US release **PCSA00029** or the European one
-  **PCSF00012**: its folder copied off your console, with its licence `sce_sys/package/work.bin`.
+- Your own copy of Uncharted: Golden Abyss version **1.00**, the US release **PCSA00029** or a European one,
+  **PCSF00001** or **PCSF00012**: its folder copied off your console, with its licence `sce_sys/package/work.bin`.
 - The PS Vita system update file `PSVUPDAT.PUP`, version 3.74, from
   [Sony's page for the PS Vita system software](https://www.playstation.com/en-us/support/hardware/psvita/system-software/)
   (the launcher's "Get it from Sony" opens it).
@@ -158,22 +158,24 @@ at the next start, which "Back to the launcher" makes one click away.
 
 ## Known issues
 
-- **Only the prologue has been played.** A new campaign starts and its first chapter plays; nothing past it has been
-  tried, so a later chapter may crash, stop or draw wrong. Reports with `abyss.log` are welcome.
-- **Version 1.00 of the game only**: the US release, PCSA00029, or the European one, PCSF00012. Other regions and
-  patched versions are not supported.
+- **It hasn't been played from start to end here**, only in parts. What is known of the later chapters comes from
+  players: one says it is completed, on a ROG Ally X, with a few slowdowns; others write from chapters 11, 15 and 17.
+  A chapter may still crash, stop or draw wrong; reports with `abyss.log` are welcome.
+- **Version 1.00 of the game only**: the US release, PCSA00029, or the European ones, PCSF00001 and PCSF00012. Other
+  regions and patched versions are not supported.
 - **60 frames per second is experimental**: the game was made for 30, and at 60 some things may move or time wrong.
 - **The raw mouse look (F8) is experimental.**
 - **The in-game menu and the key prompts on a keyboard and mouse are new** and little tested.
-- **Windows only**, 64-bit. Linux and the Steam Deck have not been tried.
+- **Windows only**, 64-bit. Players run it on the Steam Deck with Proton (one reports 60 frames per second at 1x, 20 to
+  35 at 2x); it has not been tried here, on the Deck or on Linux.
 - **The first start takes about 15 minutes and 9 GB**: the game's code is compiled on your PC, once.
 
 ## Troubleshooting
 
-- **Prepare stops with an error**: check that the copy is the US release PCSA00029 or the European PCSF00012, at version 1.00, that it has
-  `sce_sys/package/work.bin`, and that the firmware file is `PSVUPDAT.PUP` of system update 3.74. A second run picks
-  up the files already compiled. From 0.1.3 the launcher says at once when the folder chosen is not the game (an
-  archive still packed, or the folder that holds the game's) or has no licence.
+- **Prepare stops with an error**: check that the copy is the US release PCSA00029 or the European PCSF00001 or
+  PCSF00012, at version 1.00, that it has `sce_sys/package/work.bin`, and that the firmware file is `PSVUPDAT.PUP` of
+  system update 3.74. A second run picks up the files already compiled. From 0.1.3 the launcher says at once when the
+  folder chosen is not the game (an archive still packed, or the folder that holds the game's) or has no licence.
 - **The game closes at once after its folder was moved**: from 0.1.3 the launcher finds the game's files again by
   itself; with 0.1.2, choose your copy and firmware again and press Prepare.
 - **The game crashes or stops**: what it prints goes to `abyss.log`, in `Documents\abyssport\logs` (with 0.1.2 and
