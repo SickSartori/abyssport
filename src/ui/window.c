@@ -633,7 +633,8 @@ int audio_open(uint32_t freq, uint32_t channels, uint32_t samples) {
 /* ---- automatic A/V sync: the audio held back so that sound and picture of one moment of game time come
  * out together, from measured terms (no per-game or per-frame-rate tuning):
  *   picture: the game's update -> its flip (about one flip interval, display.c; a frame sooner with the
- *            shorter display queue, gxm_sony.c) + the flip -> this
+ *            shorter display queue, gxm_sony.c, which a game slower than its frame rate leaves empty: the
+ *            sound is then that frame early) + the flip -> this
  *            window's submit (measured in the present loop) + the compositor and scan-out (1.5 display
  *            refreshes, the one estimated term)
  *   sound:   each port's own queue ahead of the new buffer + the device buffer (measured per buffer)
