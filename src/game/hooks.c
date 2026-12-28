@@ -1358,14 +1358,14 @@ void window_mouse_pass(void); int window_glyph_keys(void);
  * speed whatever the sensitivity. After a few frames of motion no camera took, the mouse is window.c's right-stick stand-in,
  * as with F8, until a camera asks again (uc_look_velocity, which that stick brings about in the ordinary view). */
 static int uc_untaken; enum { UC_UNTAKEN = 4 };
-static uint32_t uc_pad;   /* the pad block uc_mouse_look last saw: the right stick's curved value at +0x354/+0x358 */
+static float uc_tilt, uc_tilt_was;   /* the right stick's deflection past the game's dead zone, 0..1: this frame's and the one before's (uc_mouse_look) */
 static float uc_mx, uc_my; static int uc_age;   /* the mouse counts not yet turned (uc_mouse_look adds, uc_look_velocity spends; dropped if no camera takes them within a few frames: a cutscene) */
 void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	(void)reg;
 	static int diag = -1; if (diag < 0) diag = getenv("RECOMP_YAW_DIAG") != 0;
 	if (diag) uc_camera_diag();
 	if (uc_age++ > 3) uc_mx = uc_my = 0;
-	uc_pad = c->r[6];
+	uc_tilt_was = uc_tilt; uc_tilt = c->r[6] ? hypotf(uc_f32(c->r[6] + 0x354), uc_f32(c->r[6] + 0x358)) : 0;
 	if (!window_raw_look()) return;
 	if (uc_untaken >= UC_UNTAKEN && window_glyph_keys()) {   /* (Play with: the controller has no stand-in: the nudge is all there is) */
 		if (diag && uc_untaken++ == UC_UNTAKEN) fprintf(stderr, "uc_mouse_look: no camera takes the mouse, the stick has it\n");
@@ -1390,17 +1390,19 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 
 /* The stick's turn with "Controller camera: Quick" (quick_camera): as long as the deflection's square and at once, where the
  * game's look message is its fourth power (half a stick turns at 3% of the speed) and takes ten frames, a third of a second at
- * 30. The camera manager (fn_810461c6, r5 the message as sent) has already put the game's aim sensitivity and inverted axes
- * in the velocity: only the message's length is swapped, so they stay, and so do the top speed and the dead zone. */
+ * 30. The camera manager (fn_810461c6) has already put the game's aim sensitivity and inverted axes in the velocity: only the
+ * message's length is swapped, so they stay, and so do the top speed and the dead zone. */
 static void uc_quick_turn(Cpu *c) {
-	static float was; const float mag = uc_pad ? hypotf(uc_f32(uc_pad + 0x354), uc_f32(uc_pad + 0x358)) : 0, held = mag + was;
-	was = mag;
-	if (held == 0 || window_glyph_keys() || !settings_int("quick_camera", 0)) return;   /* (no stick now nor the frame before: not its message) */
-	const uint32_t sp = c->r[13], manager = 0x8104636b;   /* where the call returns to, through one function on foot and two while aiming */
-	if (RD32(sp + 4) != manager && RD32(sp + 12) != manager) return;   /* (someone else's call: r5 is another thing) */
-	const float sent = hypotf(uc_f32(c->r[5] + 0x20), uc_f32(c->r[5] + 0x24));
+	if (uc_tilt + uc_tilt_was == 0 || window_glyph_keys() || !settings_int("quick_camera", 0)) return;   /* (no stick now nor the frame before: not its message) */
+	const uint32_t sp = c->r[13]; uint32_t at = sp;
+	while (RD32(at) != 0x8104636bu) if ((at += 4) == sp + 512) return;   /* where the manager's call returns to */
+	const uint32_t copy = at + 4;   /* the message it passed on, sensitivity and axes in; the one the stick sent is its r5: saved by fn_81055fcc, whose own
+	 * r5 is the copy, while it blends two cameras (a weapon coming up), and still there on foot and aiming (one call deep, or two) */
+	if (RD32(copy + 0x10) != 0x12ecea5du) return;   /* (the other look message, 0x8529fe49, isn't the stick's) */
+	const uint32_t msg = c->r[5] == copy ? RD32(at - 12) : at - sp <= 12 ? c->r[5] : copy;   /* (deeper, a blend of blends: the copy, for those frames without the sensitivity) */
+	const float sent = hypotf(uc_f32(msg + 0x20), uc_f32(msg + 0x24));
 	if (sent < 1e-7f) return;
-	for (uint32_t a = c->r[0] + 0x160; a < c->r[0] + 0x168; a += 4) { const float v = uc_f32(a) * fminf(mag * mag, 1) / sent; uint32_t w; memcpy(&w, &v, 4); WR32(a, w); }
+	for (uint32_t a = c->r[0] + 0x160; a < c->r[0] + 0x168; a += 4) { const float v = uc_f32(a) * fminf(uc_tilt * uc_tilt, 1) / sent; uint32_t w; memcpy(&w, &v, 4); WR32(a, w); }
 }
 
 /* Uncharted's camera, just after its "set look velocity" (FUN_8106677e, the camera's vtable +0x18c; r0 the
