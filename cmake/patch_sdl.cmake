@@ -16,9 +16,9 @@ function(change from to)
 endfunction()
 
 # 1. A failed acquire made a new swapchain and tried again in the same call, for as long as the driver refused: the window
-#    froze while the game went on, with nothing in its log. And if the new swapchain failed too, the next frame acquired
-#    from none: a crash in the driver. Now this frame is skipped and the next call makes the swapchain, as for a lost
-#    surface.
+#    froze, and the whole game with it if the call held the renderer's lock (window.c), with nothing in the log. And if the
+#    new swapchain failed too, the next frame acquired from none: a crash in the driver. Now this frame is skipped and the
+#    next call makes the swapchain, as for a lost surface.
 change([==[
         // If acquisition is invalid, let's try to recreate
         Uint32 recreateSwapchainResult = VULKAN_INTERNAL_RecreateSwapchain(renderer, windowData);

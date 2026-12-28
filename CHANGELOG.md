@@ -60,12 +60,12 @@
   550 got the picture back with that switch; the automatic choice itself has not been tried on a Radeon yet. It costs
   some processor time: about 2 ms a frame in chapter 2 on a laptop.
 - **Full screen when the graphics driver refuses the picture** (issue 30, a Radeon RX 550 where it went wrong after
-  F11): the port kept asking for a new screen in the same moment, for as long as the driver said no, so the window froze
-  while the game went on behind it, with nothing in the log; and when a new screen could not be made either, the game
-  crashed inside the driver. Now it skips that frame and tries again, and the window keeps answering. AMD's driver is
-  also asked not to take the whole screen for itself, which it may do by its own choice when a window covers it;
-  `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log now says when full screen goes on or off and what
-  the driver refused. The refusals were imitated, on an NVIDIA and an Intel card: none of this has been tried on a
+  F11): the port kept asking for a new screen in the same moment, for as long as the driver said no. The window froze,
+  and with it, if this came right after F11, the whole game, whose log just ended; and when a new screen could not be
+  made either, the game crashed inside the driver. Now it skips that frame and tries again, and the game goes on. AMD's
+  driver is also asked not to take the whole screen for itself, which it may do by its own choice when a window covers
+  it; `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log now says when full screen goes on or off and
+  what the driver refused. The refusals were imitated, on an NVIDIA and an Intel card: none of this has been tried on a
   Radeon, and whether it is what stopped that player's game isn't known yet.
 - **Drake couldn't cross the log in chapter 11** with the keyboard or a controller without a gyro (issue 26): he stopped
   on it, or turned around near its end again and again. Left and right were kept from the game on every beam, as they
