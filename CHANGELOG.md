@@ -9,7 +9,7 @@
   speed, a sixth of a second at 60 frames per second and a third at 30, which on a PC feels like dragging the view.
   Quick turns at 18% of the speed with half a stick, at once, and stops a frame sooner. The top speed, the dead zone,
   the game's aim sensitivity and its inverted axes stay as they are, and so does the mouse. It works on foot and while
-  aiming; the photo camera and a rifle's scope keep the game's own way. It applies at once.
+  aiming; the photo camera keeps the game's own way, and a rifle's scope has not been tried. It applies at once.
 - **World resolution**, in Settings, Picture: Full, as before, or Reduced. The game draws its world smaller than the
   rest of the picture, and from an internal resolution of 2x the port makes up for it, at the price of more pixels than
   a 1080p screen has (2160x1224 at 2x). Reduced leaves the world as the game sizes it (1440x816 at 2x): slightly
