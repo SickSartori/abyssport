@@ -813,7 +813,23 @@ static void o_transfer_fill(Cpu *c) {
 /* sceGxmDisplayQueueAddEntry: the game's frame is done, on the thread that drew it (the flip itself lands later, on the
  * display queue's thread: gfx_present) -- the motion vectors' frame boundary (gfx_gpu.c mv_frame_end) */
 static void o_display_queue(Cpu *c) { (void)c; gfx_frame_queued(); }
+/* sceGxmInitialize: at 30 fps one finished frame waits for the display, not the game's two (displayQueueMaxPendingCount, +4).
+ * A PC has a frame ready in 7 of its 33 ms, so the queue is always full and every picture sat in it for 90 ms: 131 ms from
+ * the stick to the turned view, 97 with one (2026-12-28). At 60 fps both stay: they hide a frame that runs late, and the wait
+ * is half as long. With a window only: a recorded input is keyed to presented frames. RECOMP_DISPLAY_QUEUE=n wins.
+ * shortcut: chosen as the game starts, so 30 <-> 60 from the menu keeps it until the next start */
+static int queue_cut;
+int gxm_queue_cut(void) { return queue_cut; }   /* how many frames sooner a picture comes for it (window.c's A/V sync) */
+static void o_initialize(Cpu *c) {
+	extern int window_active(void), display_frame_rate_60(void);
+	const char *e = getenv("RECOMP_DISPLAY_QUEUE");
+	const int game = (int)RD32(A0 + 4), n = e && *e ? atoi(e) : window_active() && !display_frame_rate_60() ? 1 : game;
+	if (n < 1 || n >= game) return;
+	WR32(A0 + 4, (uint32_t)n); queue_cut = game - n;
+	fprintf(stderr, "display queue: %d frame%s waiting, not the game's %d\n", n, n == 1 ? "" : "s", game);
+}
 static const HleEntry observers[] = {
+	{"sceGxmInitialize", o_initialize},
 	{"sceGxmFinish", o_finish}, {"sceGxmShaderPatcherRegisterProgram", o_register_program},
 	{"sceGxmDraw", o_draw}, {"sceGxmDrawInstanced", o_draw_instanced}, {"sceGxmDrawPrecomputed", o_draw_precomputed},
 	{"sceGxmBeginScene", o_begin_scene}, {"sceGxmBeginSceneEx", o_begin_scene_ex}, {"sceGxmSetRegionClip", o_set_region_clip}, {"sceGxmEndScene", o_end_scene},

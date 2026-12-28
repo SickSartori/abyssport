@@ -17,6 +17,10 @@
 
 ### Changed
 
+- **The controls answer sooner at 30 frames per second**, the default: a frame ready to show waited behind two others,
+  as the game sets it, and now behind one. From the right stick to the turned view, on a laptop, it went from 131 to
+  97 ms, the screen's own delay not counted. At 60 frames per second the queue stays as it was, since it hides a frame
+  that comes late; the same turn took about 63 ms there. The choice is made as the game starts.
 - **Shorter stutters on entering a new scene**: many of the game's textures are in a format PC graphics cards can't
   read, so the processor decodes them as they first appear, dozens in one frame. That decoding is now more than five
   times faster, with the same picture to the last bit. On a laptop the first frame of a scene of chapter 5 went from

@@ -632,7 +632,8 @@ int audio_open(uint32_t freq, uint32_t channels, uint32_t samples) {
 }
 /* ---- automatic A/V sync: the audio held back so that sound and picture of one moment of game time come
  * out together, from measured terms (no per-game or per-frame-rate tuning):
- *   picture: the game's update -> its flip (about one flip interval, display.c) + the flip -> this
+ *   picture: the game's update -> its flip (about one flip interval, display.c; a frame sooner with the
+ *            shorter display queue, gxm_sony.c) + the flip -> this
  *            window's submit (measured in the present loop) + the compositor and scan-out (1.5 display
  *            refreshes, the one estimated term)
  *   sound:   each port's own queue ahead of the new buffer + the device buffer (measured per buffer)
@@ -647,7 +648,8 @@ static int av_auto_delay(int port) {
 	extern float display_frame_period_ms(void);
 	static float bias = -1; if (bias < 0) bias = getenv("RECOMP_AV_BIAS_MS") ? (float)atof(getenv("RECOMP_AV_BIAS_MS")) : 10.0f;
 	float trim = (float)settings_int("audio_sync_trim_ms", 0);   /* settings.ini's fine-tune: the constant part no measurement covers (compositor, speakers, a game's pipeline depth) */
-	float target = display_frame_period_ms() + av_video_ms - av_audio_ms[port] + bias + trim;
+	extern int gxm_queue_cut(void);
+	float target = display_frame_period_ms() * (float)(1 - gxm_queue_cut()) + av_video_ms - av_audio_ms[port] + bias + trim;
 	if (target < 0) target = 0; if (target > 300) target = 300;
 	static float last_trim[8] = {-1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f};
 	int moved = trim != last_trim[port]; last_trim[port] = trim;   /* the fine-tune moved: apply it at once, whatever the size */
