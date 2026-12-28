@@ -5,7 +5,7 @@
 
   --install    the unzipped release: files/ with python/, tools/, runtime/, toolchain/ (the game is made in its game/ folder, where
                abyssport.exe looks first)
-  --game       the player's copy (PCSA00029 or PCSF00012, version 1.00, with sce_sys/package/work.bin); left out, the game
+  --game       the player's copy (PCSA00029, PCSF00001 or PCSF00012, version 1.00, with sce_sys/package/work.bin); left out, the game
                already made is only compiled again (RecompLauncher runs the step so when the copy is gone: keeps_copy)
   --firmware   the PS Vita system update file PSVUPDAT.PUP (3.74), or the folder RecompLauncher put it in
 

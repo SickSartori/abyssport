@@ -46,6 +46,10 @@
   the game's 32,000 functions was written in a way the compiler took almost a minute on; now it takes a second, and
   looking a function up while you play is faster as well. A game already made keeps its own list, which works as before.
 - **On RecompLauncher** the game's page says that Play goes straight into the game, and what PC and disk space it needs.
+  `recomplauncher.json` lists the ids of the three copies it takes (issue 19); RecompLauncher doesn't read a Vita copy's
+  id yet, so nothing changes there for now.
+- **The launcher names all three copies it takes** where it asks for yours, on a line that fits: PCSF00001, which has
+  played since 0.1.3, was missing.
 
 ### Fixed
 

@@ -28,8 +28,8 @@ WHAT YOU NEED
 -------------
 
 - Windows 10 or 11, 64-bit, and a graphics card with Vulkan.
-- Your copy of the game, version 1.00: the PCSA00029 (USA) or PCSF00012
-  (Europe) folder copied off your PS Vita, with its licence
+- Your copy of the game, version 1.00: the PCSA00029 (USA), PCSF00001 or
+  PCSF00012 (Europe) folder copied off your PS Vita, with its licence
   sce_sys\package\work.bin.
 - The PS Vita system update 3.74, PSVUPDAT.PUP, from Sony's page (the
   launcher's "Get it from Sony" opens it).
@@ -98,9 +98,10 @@ What changed in each version: docs\CHANGELOG.md.
 IF SOMETHING GOES WRONG
 -----------------------
 
-- Prepare stops with an error: check that the copy is PCSA00029 or
-  PCSF00012 at version 1.00 with sce_sys\package\work.bin, and that the
-  firmware file is PSVUPDAT.PUP of system update 3.74.
+- Prepare stops with an error: check that the copy is PCSA00029,
+  PCSF00001 or PCSF00012 at version 1.00 with
+  sce_sys\package\work.bin, and that the firmware file is PSVUPDAT.PUP
+  of system update 3.74.
 - The game closes or crashes: the launcher's About page opens the logs
   folder; abyss.log says what happened last, abyss-previous.log the run
   before. After a crash the launcher offers "Report the crash".
