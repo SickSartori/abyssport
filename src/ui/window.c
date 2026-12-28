@@ -657,15 +657,16 @@ static int av_auto_delay(int port) {
 	if (moved || av_applied[port] < 0 || target - (float)av_applied[port] > 5 || (float)av_applied[port] - target > 5) av_applied[port] = (int)(target + 0.5f);   /* else 5 ms hysteresis: each change is a small skip */
 	return av_applied[port];
 }
-void audio_output(int dev, const void *buf, uint32_t bytes) {
-	if (dev < 1 || dev > nstreams) return;
+int audio_output(int dev, const void *buf, uint32_t bytes) {   /* 0: not taken, the caller keeps the buffer's time itself */
+	if (dev < 1 || dev > nstreams) return 0;
 	SDL_AudioStream *s = streams[dev - 1];
+	static int stuck[8];   /* what the queue held when the device stopped taking from it (the pacing wait below); 0: it plays */
 	/* the overlay is open (the menu, a card, the touch card): the game is paused (display.c's vblank
 	 * wait parks it; see that file's comment), but a buffer already queued before the pause would
 	 * otherwise keep playing out -- drop this one and clear what's left so the pause is silent at
 	 * once, not a fraction of a second late */
 	if (overlay_game_paused()) {
-		SDL_ClearAudioStream(s);
+		SDL_ClearAudioStream(s); stuck[dev - 1] = 0;
 		/* and the game's audio thread waits the pause out with the rest of the game. Returned to at once, it ran its
 		 * sound system flat out for as long as the menu stayed open -- every voice and stream played on to its end
 		 * unheard (Killzone: three times real time over a session with menu visits; after them its streamed ambience
@@ -673,7 +674,11 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 		int b = sched_block_begin();
 		while (overlay_game_paused()) SDL_Delay(5);
 		if (b) sched_block_end();
-		return;
+		return 1;
+	}
+	if (stuck[dev - 1]) {
+		if (SDL_GetAudioStreamQueued(s) == stuck[dev - 1]) return 0;
+		stuck[dev - 1] = 0; fprintf(stderr, "    audio port %d: the output device plays again\n", dev - 1);
 	}
 	/* metrics.c's audio stats: a port that already held less than one buffer's worth when this
 	 * one arrives was about to run (or just ran) dry -- the best this path can tell about an
@@ -720,10 +725,16 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 	static int depth = -1;
 	if (depth < 0) { depth = getenv("RECOMP_AUDIO_QUEUE") ? atoi(getenv("RECOMP_AUDIO_QUEUE")) : settings_int("audio_buffers", 1); if (depth < 1) depth = 1; if (depth > 4) depth = 4; }
 	if (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) {
-		int b = sched_block_begin();
-		while (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) SDL_Delay(1);
+		int b = sched_block_begin(), last = 0; uint64_t moved = now_us();
+		for (int q; (q = SDL_GetAudioStreamQueued(s)) > depth * (int)bytes + extra; SDL_Delay(1)) {
+			if (q != last) { last = q; moved = now_us(); }
+			else if (now_us() - moved > 500000) {   /* a device that is there and takes nothing (its driver restarted, or it changed state): waited for, the whole game stood still */
+				stuck[dev - 1] = q; fprintf(stderr, "    audio port %d: the output device takes no sound, the game goes on without\n", dev - 1); break;
+			}
+		}
 		if (b) sched_block_end();
 	}
+	return 1;
 }
 
 /* the GPU backend's frame: blitted (on the game thread) into one of three RGBA8 textures here, the

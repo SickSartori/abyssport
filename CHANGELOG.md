@@ -100,6 +100,11 @@
   happened, with the game's functions (`fn_811e1016`) and the thread. A thread that ran out of stack closed the game
   with nothing in the log: it is reported as well. The launcher writes the game's exit code at the end of `abyss.log`,
   whatever closed it.
+- **The whole game stopped when the sound device stopped taking sound**: a device that is there but plays nothing (its
+  driver restarted, or it changed state) held the game's sound for ever, and the next chapter never loaded. After half a
+  second the game now goes on without sound, at its own speed, and the sound comes back when the device does; the log
+  says both. Imitated with a sound device that takes nothing: the game stood still before and plays on now. Not tried
+  with a real one, nor with headphones pulled out while playing.
 - **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
   update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
 - **The launcher closed without a word when the game ran out of memory**: the game ended with the same code as Quit the

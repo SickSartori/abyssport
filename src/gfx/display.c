@@ -432,7 +432,7 @@ static void h_wait_setbuf_multi_cb(Cpu *c) { uint32_t n = swap_interval(A0); if 
 static uint32_t port_len[8], port_freq[8], port_ch[8];
 static int port_dev[8];
 int audio_open(uint32_t freq, uint32_t channels, uint32_t samples);
-void audio_output(int dev, const void *buf, uint32_t bytes);
+int audio_output(int dev, const void *buf, uint32_t bytes);
 static uint64_t port_next[8];
 static uint32_t port_vol[8][2];   /* sceAudioOutSetVolume: 0..0x8000 (SCE_AUDIO_VOLUME_0DB) per channel */
 static void h_audio_open(Cpu *c) {   /* (type, samples per buffer, frequency, mode) */
@@ -510,18 +510,21 @@ static void h_audio_output(Cpu *c) {   /* (port, buffer) */
 	uint32_t i = A0 - 1;
 	if (i >= 8 || !port_len[i]) { RET(0x80260003u); return; }
 	if (A1) wav_write(i, G(A1));
-	if (port_dev[i]) {
+	int took = port_dev[i] != 0;   /* else, no device or one that takes nothing, paced below */
+	if (took) {
 		if (A1) {
 			uint32_t n = port_len[i] * port_ch[i];
-			if (port_vol[i][0] == 0x8000 && (port_ch[i] == 1 || port_vol[i][1] == 0x8000)) audio_output(port_dev[i], G(A1), n * 2);
+			if (port_vol[i][0] == 0x8000 && (port_ch[i] == 1 || port_vol[i][1] == 0x8000)) took = audio_output(port_dev[i], G(A1), n * 2);
 			else {   /* scaled by the port's volume (the hardware's attenuation happens after the game's mix) */
 				static __thread int16_t *tmp; static __thread uint32_t tmpn;
 				if (tmpn < n) { tmp = realloc(tmp, n * 2); tmpn = n; }
 				const int16_t *pcm = (const int16_t *)G(A1);
 				for (uint32_t k = 0; k < n; k++) tmp[k] = (int16_t)(((int32_t)pcm[k] * (int32_t)port_vol[i][port_ch[i] == 2 ? (k & 1) : 0]) >> 15);
-				audio_output(port_dev[i], tmp, n * 2);
+				took = audio_output(port_dev[i], tmp, n * 2);
 			}
 		}
+	}
+	if (took) {
 		if (clock_fixed()) audio_wait_guest(i, (uint64_t)port_len[i] * 1000000 / port_freq[i]);
 		RET(0); return;
 	}
