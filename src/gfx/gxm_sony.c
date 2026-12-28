@@ -819,7 +819,11 @@ static void o_transfer_fill(Cpu *c) {
 #define GXM_DISPLAY_QUEUE 0x8902439cu   /* libgxm's pointer to its queue: frames shown +0, frames added +4, the most that may wait +8 */
 static int queue_game, queue_cut;
 int gxm_queue_cut(void) { return queue_cut; }   /* how many frames sooner a picture comes for it (window.c's A/V sync) */
-static void o_initialize(Cpu *c) { queue_game = (int)RD32(A0 + 4); }
+static void o_initialize(Cpu *c) {
+	extern uint32_t module_export_addr(const char *name);
+	/* firmware 3.74's libgxm only (its AddEntry is where it was read): another's keeps its queue somewhere else, so it stays the game's */
+	if (module_export_addr("sceGxmDisplayQueueAddEntry") == 0x8900b578u) queue_game = (int)RD32(A0 + 4);
+}
 static void queue_length(void) {   /* on the thread that adds the frames, the only one to read +8 */
 	extern int window_active(void), display_frame_rate_60(void);
 	static int env = -1; if (env < 0) { const char *e = getenv("RECOMP_DISPLAY_QUEUE"); env = e ? atoi(e) : 0; }
