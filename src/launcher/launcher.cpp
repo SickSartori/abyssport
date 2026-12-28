@@ -1769,7 +1769,8 @@ void Launcher::setup_rows() {
     const bool can_start = (game_ready_ && !change_copy_) || (!chosen_copy_.empty() && !chosen_pup_.empty());
     hold.unlock();
     if (!failure.empty()) {
-        status(false, t.failed, failure.c_str(), nullptr, "##failed", true);
+        status(false, t.failed, "", nullptr, "##failed", true);
+        lead(failure.c_str());   // (whole: a row cuts it at the panel's edge)
         if (!tail.empty()) {
             const char* last = tail.c_str() + tail.size();   // the last four lines, small
             for (int lines = 0; last > tail.c_str() && lines < 5; ) if (*--last == '\n') ++lines;
@@ -3727,7 +3728,7 @@ int Launcher::run() {
         chosen_copy_.assign(prepare, std::strchr(prepare, '|'));
         chosen_pup_ = std::strchr(prepare, '|') + 1;
         start_setup();
-        prepare_auto_ = true;
+        prepare_auto_ = !shot;
     } else if (outdated_ && !shot) {
         start_setup();   // (once a start: after a failure or Cancel the page offers it again, or the old program)
     }

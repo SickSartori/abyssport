@@ -109,6 +109,7 @@
   second the game now goes on without sound, at its own speed, and the sound comes back when the device does; the log
   says both. Imitated with a sound device that takes nothing: the game stood still before and plays on now. Not tried
   with a real one, nor with headphones pulled out while playing.
+- **Why Prepare failed was cut at the edge of the launcher's panel**, before it said what to do: now the whole message shows.
 - **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
   update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
 - **The launcher closed without a word when the game ran out of memory**: the game ended with the same code as Quit the
