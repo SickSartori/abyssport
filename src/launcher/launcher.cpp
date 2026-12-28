@@ -89,6 +89,7 @@ struct Texts {
     const char *resolution, *resolution_detail;
     const char *world, *world_detail, *world_names[2];
     const char *frame_rate, *frame_rate_detail;
+    const char *quick_60, *quick_60_detail, *quick_60_names[2];
     const char *anisotropy;
     const char *fsr, *fsr_detail, *post_aa, *post_aa_detail, *sharpen, *ssao, *ssao_detail, *shadows, *shadow_names[3];
     const char *fov, *fov_detail, *view_distance, *view_distance_detail, *language, *language_names[5], *game_language, *game_language_detail;
@@ -144,6 +145,7 @@ const Texts kItalian = {
     "Risoluzione interna", "Bordi più lisci, più lavoro per la scheda video",
     "Risoluzione del mondo", "Ridotta: più leggera, un po' meno nitida (da 2x)", {"Ridotta", "Piena"},
     "Fotogrammi al secondo", "30 come sulla console; 60 è sperimentale",
+    "Risposta a 60 fps", "Pronta: comandi prima, più scatti se il PC è al limite", {"Fluida", "Pronta"},
     "Filtro delle texture",
     "FSR 3.1", "Anti-aliasing e ricostruzione di AMD", "Bordi morbidi", "Anti-aliasing sull'immagine finita", "Nitidezza",
     "Occlusione ambientale", "Ombre morbide negli angoli e nei contatti", "Ombre", {"Originali", "Morbide", "Più morbide"},
@@ -245,6 +247,7 @@ const Texts kEnglish = {
     "Internal resolution", "Smoother edges, more work for the graphics card",
     "World resolution", "Reduced: lighter, slightly softer (from 2x)", {"Reduced", "Full"},
     "Frames per second", "30 as on the console; 60 is experimental",
+    "Response at 60 fps", "Quick: controls sooner, more stutter on a busy PC", {"Smooth", "Quick"},
     "Texture filtering",
     "FSR 3.1", "AMD's anti-aliasing and reconstruction", "Soft edges", "Anti-aliasing on the finished picture", "Sharpness",
     "Ambient occlusion", "Soft shadows in corners and contacts", "Shadows", {"Original", "Soft", "Softer"},
@@ -351,6 +354,7 @@ const Texts kPortuguese = {
     "Resolução interna", "Bordas mais suaves, mais trabalho para a placa de vídeo",
     "Resolução do mundo", "Reduzida: mais leve, menos nítida (desde 2x)", {"Reduzida", "Completa"},
     "Quadros por segundo", "30 como no console; 60 é experimental",
+    "Resposta a 60 fps", "Rápida: comandos antes, mas trava mais em PC lento", {"Suave", "Rápida"},
     "Filtragem de texturas",
     "FSR 3.1", "Anti-aliasing e reconstrução da AMD", "Bordas suaves", "Anti-aliasing na imagem final", "Nitidez",
     "Oclusão de ambiente", "Sombras suaves em cantos e contatos", "Sombras", {"Originais", "Suaves", "Mais suaves"},
@@ -452,6 +456,7 @@ const Texts kSpanish = {
     "Resolución interna", "Bordes más suaves, más trabajo para la tarjeta gráfica",
     "Resolución del mundo", "Reducida: más ligera, algo menos nítida (desde 2x)", {"Reducida", "Completa"},
     "Fotogramas por segundo", "30 como en la consola; 60 es experimental",
+    "Respuesta a 60 fps", "Rápida: controles antes, más tirones si el PC va justo", {"Fluida", "Rápida"},
     "Filtrado de texturas",
     "FSR 3.1", "Antialiasing y reconstrucción de AMD", "Bordes suaves", "Antialiasing sobre la imagen final", "Nitidez",
     "Oclusión ambiental", "Sombras suaves en esquinas y contactos", "Sombras", {"Originales", "Suaves", "Más suaves"},
@@ -2342,6 +2347,8 @@ void Launcher::page_settings() {
         const char* rate_values[] = {"30", "60"};
         row(t.frame_rate, t.frame_rate_detail);
         choice("frame_rate", "30", rate_values, rate_values, 2);
+        row(t.quick_60, t.quick_60_detail);
+        choice("quick_60", "0", off_on, t.quick_60_names, 2);
         const char* filter_values[] = {"1", "4", "8", "16"};
         const char* filter_labels[] = {"1x", "4x", "8x", "16x"};
         row(t.anisotropy, nullptr);

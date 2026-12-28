@@ -10,6 +10,11 @@
   Quick turns at 18% of the speed with half a stick, at once, and stops a frame sooner. The top speed, the dead zone,
   the game's aim sensitivity and its inverted axes stay as they are, and so does the mouse. It works on foot and while
   aiming; the photo camera keeps the game's own way, and a rifle's scope has not been tried. It applies at once.
+- **Response at 60 fps**, in Settings, Picture: Smooth, as before, or Quick. At 60 frames per second one slow moment is
+  enough for the game to keep two finished pictures waiting from then on, and every command shows later. Quick lets one
+  wait: from the right stick to the turned view 49 ms instead of 66 on a laptop, with NVIDIA graphics, the screen's own
+  delay not counted, and as much sooner with the same laptop's Intel graphics. The second picture is there to hide a
+  late one, so a computer that barely holds 60 may stutter more. It applies at once, and changes nothing at 30.
 - **World resolution**, in Settings, Picture: Full, as before, or Reduced. The game draws its world smaller than the
   rest of the picture, and from an internal resolution of 2x the port makes up for it, at the price of more pixels than
   a 1080p screen has (2160x1224 at 2x). Reduced leaves the world as the game sizes it (1440x816 at 2x): slightly
@@ -24,9 +29,9 @@
 ### Changed
 
 - **The controls answer sooner at 30 frames per second**, the default: a frame ready to show waited behind two others,
-  as the game sets it, and now behind one. From the right stick to the turned view, on a laptop, it went from 131 to
-  97 ms, the screen's own delay not counted. At 60 frames per second the queue stays as it was, since it hides a frame
-  that comes late; the same turn took about 63 ms there. The choice is made as the game starts.
+  as the game sets it, and now behind one. From the right stick to the turned view, on a laptop, it went from 131 to 97
+  ms, the screen's own delay not counted. At 60 frames per second the choice is yours, with Response at 60 fps above.
+  Changing the frame rate from the menu changes this at once.
 - **Shorter stutters on entering a new scene**: many of the game's textures are in a format PC graphics cards can't
   read, so the processor decodes them as they first appear, dozens in one frame. That decoding is now more than five
   times faster, with the same picture to the last bit. On a laptop the first frame of a scene of chapter 5 went from

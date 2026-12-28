@@ -52,6 +52,8 @@
  *                             menu's slider applies at once)
  *   frame_rate    display.c   30 | 60                   60: the swap interval capped at one vblank
  *                             (experimental; RECOMP_FRAME_RATE wins; read every frame)
+ *   quick_60      gxm_sony.c  0 | 1 (default 0)         at 60 fps one finished frame waits for the display instead of the game's two:
+ *                             the controls answer sooner, a late frame shows (RECOMP_DISPLAY_QUEUE wins; read every frame)
  *   touch_cursor_speed  window.c  a multiplier, 1.0 default   the bumper touch cursor's speed (either stick)
  *   gyro          motion.c    0 | 1 (default 1)         a DS4/DualSense gyro as the Vita's motion sensor
  *   quick_camera  hooks.c     0 | 1 (default 0)         Uncharted's camera on a controller: 1 turns with the stick's square and at once, 0 the
