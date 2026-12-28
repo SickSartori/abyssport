@@ -1358,12 +1358,14 @@ void window_mouse_pass(void); int window_glyph_keys(void);
  * speed whatever the sensitivity. After a few frames of motion no camera took, the mouse is window.c's right-stick stand-in,
  * as with F8, until a camera asks again (uc_look_velocity, which that stick brings about in the ordinary view). */
 static int uc_untaken; enum { UC_UNTAKEN = 4 };
+static uint32_t uc_pad;   /* the pad block uc_mouse_look last saw: the right stick's curved value at +0x354/+0x358 */
 static float uc_mx, uc_my; static int uc_age;   /* the mouse counts not yet turned (uc_mouse_look adds, uc_look_velocity spends; dropped if no camera takes them within a few frames: a cutscene) */
 void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	(void)reg;
 	static int diag = -1; if (diag < 0) diag = getenv("RECOMP_YAW_DIAG") != 0;
 	if (diag) uc_camera_diag();
 	if (uc_age++ > 3) uc_mx = uc_my = 0;
+	uc_pad = c->r[6];
 	if (!window_raw_look()) return;
 	if (uc_untaken >= UC_UNTAKEN && window_glyph_keys()) {   /* (Play with: the controller has no stand-in: the nudge is all there is) */
 		if (diag && uc_untaken++ == UC_UNTAKEN) fprintf(stderr, "uc_mouse_look: no camera takes the mouse, the stick has it\n");
@@ -1374,8 +1376,8 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	if (dx == 0 && dy == 0) return;
 	uint32_t pad = c->r[6];
 	if (!pad) return;
-	/* the camera's turn: its look message (built from this stick by the action layer, which keeps only the
-	 * direction -- one speed for any deflection, found in testing 2026-10-10) sets its turn velocity
+	/* the camera's turn: its look message (built from this stick by the action layer: its direction, a length
+	 * of the deflection to the fourth power that takes ten frames to get there, measured 2026-12-28) sets its turn velocity
 	 * (FUN_8106677e, uc_look_velocity below), which then gets the mouse's exact amount. Here the stick only
 	 * has to point the mouse's way, past any dead zone, for the message to be sent at all. */
 	const float inv = window_mouse_invert() ? -1.0f : 1.0f;
@@ -1384,6 +1386,21 @@ void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	if (fabsf(dx) >= fabsf(dy)) x = dx > 0 ? 0.6f : -0.6f; else y = dy * inv > 0 ? 0.6f : -0.6f;
 	memcpy(&bx, &x, 4); memcpy(&by, &y, 4); WR32(pad + 0x354, bx); WR32(pad + 0x358, by);
 	if (diag) { static int n; if (n++ % 20 == 0) fprintf(stderr, "uc_mouse_look: dx=%g dy=%g\n", dx, dy); }
+}
+
+/* The stick's turn with "Controller camera: Quick" (quick_camera): as long as the deflection's square and at once, where the
+ * game's look message is its fourth power (half a stick turns at 3% of the speed) and takes ten frames, a third of a second at
+ * 30. The camera manager (fn_810461c6, r5 the message as sent) has already put the game's aim sensitivity and inverted axes
+ * in the velocity: only the message's length is swapped, so they stay, and so do the top speed and the dead zone. */
+static void uc_quick_turn(Cpu *c) {
+	static float was; const float mag = uc_pad ? hypotf(uc_f32(uc_pad + 0x354), uc_f32(uc_pad + 0x358)) : 0, held = mag + was;
+	was = mag;
+	if (held == 0 || window_glyph_keys() || !settings_int("quick_camera", 0)) return;   /* (no stick now nor the frame before: not its message) */
+	const uint32_t sp = c->r[13], manager = 0x8104636b;   /* where the call returns to, through one function on foot and two while aiming */
+	if (RD32(sp + 4) != manager && RD32(sp + 12) != manager) return;   /* (someone else's call: r5 is another thing) */
+	const float sent = hypotf(uc_f32(c->r[5] + 0x20), uc_f32(c->r[5] + 0x24));
+	if (sent < 1e-7f) return;
+	for (uint32_t a = c->r[0] + 0x160; a < c->r[0] + 0x168; a += 4) { const float v = uc_f32(a) * fminf(mag * mag, 1) / sent; uint32_t w; memcpy(&w, &v, 4); WR32(a, w); }
 }
 
 /* Uncharted's camera, just after its "set look velocity" (FUN_8106677e, the camera's vtable +0x18c; r0 the
@@ -1396,7 +1413,7 @@ void recomp_ihook_uc_look_velocity(Cpu *c, int reg) {
 		uc_untaken = 0; WR32(c->r[0] + 0x160, 0); WR32(c->r[0] + 0x164, 0); return;
 	}
 	uc_untaken = 0;
-	if (uc_mx == 0 && uc_my == 0) return;
+	if (uc_mx == 0 && uc_my == 0) { uc_quick_turn(c); return; }
 	const float k = window_mouse_sens() * 0.0015f;
 	float vx = uc_mx * k, vy = uc_my * k; uint32_t bx, by; memcpy(&bx, &vx, 4); memcpy(&by, &vy, 4);
 	uint32_t cam = c->r[0];

@@ -54,6 +54,8 @@
  *                             (experimental; RECOMP_FRAME_RATE wins; read every frame)
  *   touch_cursor_speed  window.c  a multiplier, 1.0 default   the bumper touch cursor's speed (either stick)
  *   gyro          motion.c    0 | 1 (default 1)         a DS4/DualSense gyro as the Vita's motion sensor
+ *   quick_camera  hooks.c     0 | 1 (default 0)         Uncharted's camera on a controller: 1 turns with the stick's square and at once, 0 the
+ *                             game's fourth power over ten frames (read live)
  *   gyro_pose     motion.c    upright | flat            which Vita pose a pad held level stands for
  *   gyro_sens     motion.c    a multiplier, 1.0 default on the gyro's rotation rate
  *   volume        window.c    0..1 (default 1)          master volume: every audio port's gain (RECOMP_VOLUME wins)

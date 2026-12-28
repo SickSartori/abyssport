@@ -71,6 +71,9 @@ Controllers are recognised by SDL: Xbox, PlayStation, Switch and most others map
 `shoulder_buttons` chooses whether L and R are the triggers (default) or the bumpers. The in-game menu opens with the
 PS / Xbox button or with Select and Start together.
 
+`quick_camera` (Controller camera, on the Controls page) set to 1 makes the view turn with the square of the right
+stick's tilt and at once. At 0, the default, it is the game's own: the fourth power, over ten frames.
+
 When the game asks for a swipe (the arrows of a fist fight or a climb), a flick of the right stick that way makes it,
 from the middle of the screen; the stick turns the camera again once the arrow is gone. A swipe prompt on screen is
 what opens this, and each time it opens it is written in the log (`touch swipe: frame ...`), so a report can say

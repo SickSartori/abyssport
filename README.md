@@ -102,7 +102,7 @@ higher internal resolution (the port goes up to six times the Vita's).
 - **Keyboard and mouse**: mouse look, every key and the mouse's five buttons on any action, and the game's button
   prompts showing your own keys.
 - **Controllers**: Xbox, PlayStation, Switch and most others, with each one's button symbols; the gyroscope of a
-  DualShock 4, DualSense or Switch Pro tilts like the console.
+  DualShock 4, DualSense or Switch Pro tilts like the console, and the camera can answer the stick more quickly.
 - **The Vita's touch screen, rear pad, tilt and camera on a PC**: the launcher's "How to play" shows each one as a
   small moving scene, for keyboard and mouse, a DualSense or an Xbox controller.
 - **A launcher and an in-game menu** (F1) with the same pages, in English, Italian, Portuguese (Brazil) and Spanish.
