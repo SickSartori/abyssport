@@ -82,11 +82,13 @@
 - **Full screen when the graphics driver refuses the picture** (issue 30, a Radeon RX 550 where it went wrong after
   F11): the port kept asking for a new screen in the same moment, for as long as the driver said no. The window froze,
   and with it, if this came right after F11, the whole game, whose log just ended; and when a new screen could not be
-  made either, the game crashed inside the driver. Now it skips that frame and tries again, and the game goes on. AMD's
-  driver is also asked not to take the whole screen for itself, which it may do by its own choice when a window covers
-  it; `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log now says when full screen goes on or off and
-  what the driver refused. The refusals were imitated, on an NVIDIA and an Intel card: none of this has been tried on a
-  Radeon, and whether it is what stopped that player's game isn't known yet.
+  made either, the game crashed inside the driver. A driver that never answers did the same, as the port waited for it
+  without end. Now it waits a second at most, skips that frame and tries again, and the game goes on; F11 brings the
+  window back if the screen stays black. AMD's driver is also asked not to take the whole screen for itself, which it
+  may do by its own choice when a window covers it; `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log
+  now says when full screen goes on or off and what the driver refused. All of it was imitated, on an NVIDIA and an
+  Intel card: none of this has been tried on a Radeon, and whether it is what stopped that player's game isn't known
+  yet.
 - **Drake couldn't cross the log in chapter 11** with the keyboard or a controller without a gyro (issue 26): he stopped
   on it, or turned around near its end again and again. Left and right were kept from the game on every beam, as they
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt

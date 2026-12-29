@@ -33,10 +33,18 @@ change([==[
         static int told;
         if (told < 10) {
             told += 1;
-            SDL_Log("swapchain: acquire %s", VkErrorMessages(acquireResult));
+            SDL_Log("swapchain: acquire %s", acquireResult == VK_TIMEOUT ? "VK_TIMEOUT" : VkErrorMessages(acquireResult));
         }
         windowData->needsSwapchainRecreate = true;
         return true;
+]==])
+#    And a driver that never answers, waited for without end: the same freeze. After a second it counts as a refusal.
+change([==[
+            SDL_MAX_UINT64,
+            windowData->imageAvailableSemaphore[windowData->frameCounter],
+]==] [==[
+            1000000000, // abyssport: nanoseconds
+            windowData->imageAvailableSemaphore[windowData->frameCounter],
 ]==])
 
 # 2. AMD's driver may take the screen for itself when a window covers it: VK_EXT_full_screen_exclusive tells it not to.
