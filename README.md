@@ -114,7 +114,7 @@ higher internal resolution (the port goes up to six times the Vita's).
 ## Requirements
 
 - Windows 10 version 1903 or later, 64-bit.
-- A graphics card with Direct3D 12 or Vulkan.
+- A graphics card with Vulkan, and its driver up to date.
 - About 9 GB of free disk space.
 - Your own copy of Uncharted: Golden Abyss version **1.00**, the US release **PCSA00029** or a European one,
   **PCSF00001** or **PCSF00012**: its folder copied off your console, with its licence `sce_sys/package/work.bin`.

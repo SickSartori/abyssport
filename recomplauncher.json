@@ -124,7 +124,7 @@
     "windows": { "version": "10.0.18362" },
     "minimum": {
       "os": "Windows 10 version 1903 or later, 64-bit",
-      "gpu": "A graphics card with Direct3D 12 or Vulkan",
+      "gpu": "A graphics card with Vulkan",
       "storage": "About 9 GB"
     }
   }

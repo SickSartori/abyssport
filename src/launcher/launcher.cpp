@@ -128,6 +128,7 @@ struct Texts {
         *update_portable_note, *update_later, *check_updates, *check_updates_detail;
     // the logs (About's row) and, after a crash, its report (crash_report.h): a row on About, the bar's link
     const char *logs, *open_logs, *crash_heading, *crash_sub, *crash_button, *crash_link;
+    const char *no_vulkan;  // start(): the message instead of the launcher (one %s: the card)
 };
 
 const Texts kItalian = {
@@ -231,6 +232,7 @@ const Texts kItalian = {
     "Più tardi", "Aggiornamenti", "Cerca un nuovo abyssport su GitHub quando si apre il launcher",
     "Log", "Apri la cartella", "Il gioco si è chiuso per un errore", "abyss-crash-report.zip è pronto da allegare a una segnalazione",
     "Segnala", "Segnala il crash",
+    "abyssport ha bisogno di una scheda grafica con Vulkan, e qui Windows non ne offre una utilizzabile.\nScheda trovata: %s\n\nInstalla l'ultimo driver dal sito di NVIDIA, AMD o Intel e riprova.",
 };
 
 const Texts kEnglish = {
@@ -334,6 +336,7 @@ const Texts kEnglish = {
     "Later", "Updates", "Look for a new abyssport on GitHub when the launcher opens",
     "Logs", "Open the folder", "The game crashed last time", "abyss-crash-report.zip is ready to attach to a report",
     "Report", "Report the crash",
+    "abyssport needs a graphics card with Vulkan, and Windows has none it can use here.\nCard found: %s\n\nInstall the latest driver from NVIDIA's, AMD's or Intel's site and try again.",
 };
 
 std::string setting(const char* key, const char* def) {
@@ -442,6 +445,7 @@ const Texts kPortuguese = {
     "Mais tarde", "Atualizações", "Procurar um novo abyssport no GitHub ao abrir o launcher",
     "Logs", "Abrir a pasta", "O jogo travou da última vez", "abyss-crash-report.zip está pronto para anexar a um relato",
     "Relatar", "Relatar o travamento",
+    "O abyssport precisa de uma placa de vídeo com Vulkan, e o Windows não oferece nenhuma utilizável aqui.\nPlaca encontrada: %s\n\nInstale o driver mais recente do site da NVIDIA, AMD ou Intel e tente de novo.",
 };
 
 const Texts kSpanish = {
@@ -545,6 +549,7 @@ const Texts kSpanish = {
     "Más tarde", "Actualizaciones", "Buscar un abyssport nuevo en GitHub al abrir el launcher",
     "Registros", "Abrir la carpeta", "El juego se cerró por un error la última vez", "abyss-crash-report.zip está listo para adjuntar a un informe",
     "Informar", "Informar del fallo",
+    "abyssport necesita una tarjeta gráfica con Vulkan, y aquí Windows no ofrece ninguna que pueda usar.\nTarjeta encontrada: %s\n\nInstala el último controlador desde la web de NVIDIA, AMD o Intel y vuelve a intentarlo.",
 };
 
 // The launcher's language: the setting, else Windows' (Italian, Portuguese, Spanish, else English).
@@ -1115,6 +1120,14 @@ private:
 
 // --- start-up ---
 
+// The name Windows has for the main screen's graphics card.
+std::string graphics_card() {
+    DISPLAY_DEVICEA card = {sizeof(card)};
+    for (DWORD i = 0; EnumDisplayDevicesA(nullptr, i, &card, 0); ++i)
+        if (card.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) return card.DeviceString;
+    return "?";
+}
+
 bool Launcher::start() {
     // A controller's input even when Windows hasn't given the window the focus: SDL drops it otherwise, and a launcher
     // opened by another program (RecompLauncher, the installer's last page, a shortcut while something else had the
@@ -1133,6 +1146,13 @@ bool Launcher::start() {
     if (char* pref = SDL_GetPrefPath(nullptr, "abyssport")) {
         settings_load_shared((std::string(pref) + "settings.ini").c_str());
         SDL_free(pref);
+    }
+
+    // The game draws with Vulkan only (gfx/gfx_gpu.c, gfx_gpu_create_device); this window would open with Direct3D 12 too,
+    // let the player prepare the game, and the game would then show nothing.
+    if (!SDL_GPUSupportsShaderFormats(SDL_GPU_SHADERFORMAT_SPIRV, nullptr)) {
+        SDL_SetError(T().no_vulkan, graphics_card().c_str());
+        return false;
     }
 
     float display_scale = 1;

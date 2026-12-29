@@ -59,6 +59,11 @@
 
 ### Fixed
 
+- **A computer without Vulkan was told nothing useful** (issue 32): the game draws with Vulkan only, while the README and
+  RecompLauncher's page also said Direct3D 12. With neither, the launcher closed with "No supported SDL_GPU backend
+  found!"; with Direct3D 12 alone it opened, prepared the game, and the game then showed a black window. Now the
+  launcher says at its start that it needs Vulkan, which graphics card it found, and to update the driver. Tried with
+  Vulkan turned off for the launcher, not on a computer that lacks it.
 - **An update with the installer or the zip kept the old game**: the game's program is made on your PC with the port
   inside it, and the launcher only looked whether it was there, so after an update it went on starting the one the old
   version had made, without the new one's fixes. Now the launcher sees which version made it and brings it to the new
