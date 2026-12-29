@@ -95,6 +95,7 @@ struct Texts {
     const char *fov, *fov_detail, *view_distance, *view_distance_detail, *language, *language_names[5], *game_language, *game_language_detail;
     const char *debug_menu, *debug_menu_detail, *debug_menu_remake;  // the game's own debug menu (game/hooks.c uc_debug_menu)
     const char *skip_intro, *skip_intro_detail;  // the intro skipped (game/hooks.c uc_skip_intro); debug_menu_remake when the game lacks it
+    const char *tips, *tips_detail;  // the port's own badges at the top right (ui/overlay.h overlay_tip)
     const char *volume, *no, *yes;
     const char *controls_lead, *tab_keys, *tab_mouse, *tab_how;
     const char *press_key, *default_keys, *none;
@@ -154,6 +155,7 @@ const Texts kItalian = {
     "Lingua del gioco", "Testi e voci: Automatica segue Windows",
     "Menu di debug", "Il menu degli sviluppatori: tutti i capitoli, trucchi. Dalla prossima partita", "Serve rifare il gioco: Cambia copia, scegli la tua copia, Prepara",
     "Salta l'introduzione", "All'avvio, dritto alla schermata del titolo. Dalla prossima partita",
+    "Suggerimenti a schermo", "I riquadri in alto a destra: comandi e shader",
     "Volume", "No", "Sì",
     "I controller funzionano così come sono. Qui scegli tasti e mouse, e vedi come si gioca senza touch.",
     "Tastiera", "Mouse e controller", "Come si gioca",
@@ -256,6 +258,7 @@ const Texts kEnglish = {
     "Game language", "Text and voices: Automatic follows Windows",
     "Debug menu", "The developers' menu: every chapter, cheats. From the next start", "The game must be made again: Change copy, choose your copy, Prepare",
     "Skip the intro", "Straight to the title screen at start. From the next start",
+    "On-screen tips", "The cards at the top right: controls and shaders",
     "Volume", "No", "Yes",
     "Controllers work as they are. Here you choose keys and mouse, and see how to play without touch.",
     "Keyboard", "Mouse and controller", "How to play",
@@ -363,6 +366,7 @@ const Texts kPortuguese = {
     "Idioma do jogo", "Textos e vozes: Automático segue o Windows",
     "Menu de depuração", "O menu dos desenvolvedores: todos os capítulos, trapaças. A partir do próximo início", "É preciso refazer o jogo: Trocar cópia, escolha sua cópia, Preparar",
     "Pular a introdução", "Direto à tela de título ao iniciar. A partir do próximo início",
+    "Dicas na tela", "Os quadros no alto à direita: controles e shaders",
     "Volume", "Não", "Sim",
     "Os controles funcionam como estão. Aqui você escolhe teclas e mouse, e vê como jogar sem toque.",
     "Teclado", "Mouse e controle", "Como jogar",
@@ -465,6 +469,7 @@ const Texts kSpanish = {
     "Idioma del juego", "Textos y voces: Automático sigue a Windows",
     "Menú de depuración", "El menú de los desarrolladores: todos los capítulos, trucos. Desde el próximo inicio", "Hay que rehacer el juego: Cambiar copia, elige tu copia, Preparar",
     "Saltar la introducción", "Directo a la pantalla de título al iniciar. Desde el próximo inicio",
+    "Consejos en pantalla", "Arriba a la derecha: controles y shaders",
     "Volumen", "No", "Sí",
     "Los mandos funcionan tal cual. Aquí eliges teclas y ratón, y ves cómo se juega sin pantalla táctil.",
     "Teclado", "Ratón y mando", "Cómo se juega",
@@ -2374,6 +2379,8 @@ void Launcher::page_settings() {
         const char* osd_values[] = {"0", "1", "2"};
         row(t.osd, t.osd_detail, 330);
         choice("osd", "0", osd_values, t.osd_names, 3, nullptr, 330);
+        row(t.tips, t.tips_detail);
+        choice("tips", "1", off_on, no_yes, 2);
         const char* language_values[] = {"auto", "it", "en", "pt", "es"};
         row(t.language, nullptr, 420);
         choice("launcher_language", "auto", language_values, t.language_names, 5, nullptr, 420);

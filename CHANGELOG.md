@@ -4,6 +4,11 @@
 
 ### Added
 
+- **On-screen tips**, in Settings, Game: Yes, as before, or No (issue 20). The cards abyssport shows at the top right
+  over the game, which end up in recordings: what tilts on a beam or a slide, how to touch and turn with two fingers,
+  keyboard and mouse, the menu's key, the camera, shaders compiling or ready. No hides them. The answer to a key you
+  press, a saved-data message and the reason something can't work still show, and so does everything the game draws
+  itself: its touch prompts, the balance arc, its tutorial pages. It applies from the next tip.
 - **Controller camera**, in Controls, Mouse and controller: Original, as before, or Quick. The game turns the view very
   little until the stick is almost all the way (half a stick is 3% of the speed) and takes ten frames to get up to
   speed, a sixth of a second at 60 frames per second and a third at 30, which on a PC feels like dragging the view.

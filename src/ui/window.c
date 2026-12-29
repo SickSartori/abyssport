@@ -176,7 +176,7 @@ static void tilt_section_update(void) {
 		char msg[200];
 		if (kbm_on) snprintf(msg, sizeof msg, game_text(slide ? GT_SLIDE_KEYS : GT_BAL_KEYS), SDL_GetKeyName(kb_binds[KB_MOVE_LEFT].kc), SDL_GetKeyName(kb_binds[KB_MOVE_RIGHT].kc));
 		else snprintf(msg, sizeof msg, "%s", game_text(!pad_gyro ? (slide ? GT_SLIDE_STICK : GT_BAL_STICK) : (slide ? GT_SLIDE_GYRO : GT_BAL_GYRO)));
-		overlay_toast_titled(title, msg, 5.0);
+		overlay_tip(title, msg, 5.0);
 	}
 	tilt_section = on;
 	tilt_x = on || (tilt_x && abs(sticks[0] - 128) > 15 && SDL_GetTicksNS() - __atomic_load_n(&beam_tick_ns, __ATOMIC_RELAXED) < 250000000ull);
@@ -191,7 +191,7 @@ static void touch_prompt_update(void) {
 	int on = t && SDL_GetTicksNS() - t < 500000000ull;
 	if (on && !was && shown < 3) {
 		shown++;
-		overlay_toast_titled(game_text(GT_T_TOUCH), game_text(kbm_on ? GT_TOUCH_KBM : shoulders_swapped ? GT_TOUCH_PAD_L2 : GT_TOUCH_PAD_L1), 6.0);
+		overlay_tip(game_text(GT_T_TOUCH), game_text(kbm_on ? GT_TOUCH_KBM : shoulders_swapped ? GT_TOUCH_PAD_L2 : GT_TOUCH_PAD_L1), 6.0);
 	}
 	was = on;
 }
@@ -1319,7 +1319,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (on && pstv) { kbm_used(); on = 0; }
 			static int said;
 			if (on != kbm_on) { extern uint64_t display_frames(void); fprintf(stderr, "    input: %s (%s%s, frame %llu)\n", on ? "keyboard and mouse" : "the controller", strcmp(mode, "auto") ? "Play with: " : "", strcmp(mode, "auto") ? mode : kbm_why[0] ? kbm_why : "start", (unsigned long long)display_frames()); }
-			if (on && !kbm_on && !said) { said = 1; overlay_toast_titled(game_text(GT_T_KBM), game_text(GT_KBM_HINT), 6.0); }
+			if (on && !kbm_on && !said) { said = 1; overlay_tip(game_text(GT_T_KBM), game_text(GT_KBM_HINT), 6.0); }
 			if (on != kbm_on) __atomic_add_fetch(&glyph_gen, 1, __ATOMIC_RELAXED);   /* the game's button glyphs: keys or the console's */
 			kbm_on = on;
 			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !overlay_is_open() && !overlay_dialog_active() && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && !(SDL_GetModState() & SDL_KMOD_ALT);
@@ -1436,7 +1436,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			} else twist_pad = 0;
 			twist_down = twist_pad || twist_drag;
 			static int was, shown;   /* the prompt, the first few valves of a session */
-			if (w && !was && shown < 3) { shown++; overlay_toast_titled(game_text(GT_T_TWIST), game_text(kbm_on ? GT_TWIST_KBM : GT_TWIST_PAD), 4.0); }
+			if (w && !was && shown < 3) { shown++; overlay_tip(game_text(GT_T_TWIST), game_text(kbm_on ? GT_TWIST_KBM : GT_TWIST_PAD), 4.0); }
 			if (!w && was) fprintf(stderr, "    touch twist: the game stopped asking for it\n");
 			was = w;
 		}
@@ -1449,7 +1449,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (inflight < 16) busy_since = 0; else if (!busy_since) busy_since = t;
 			static int burst; if (t - win_t >= 500000) { burst = total_ms - win_total > 150; win_t = t; win_total = total_ms; }
 			if (wait_ms > 300 || burst || (busy_since && t - busy_since > 1000000))
-				overlay_toast_titled(game_text(GT_T_COMPILING), game_text(GT_COMPILING), 0.6);
+				overlay_tip(game_text(GT_T_COMPILING), game_text(GT_COMPILING), 0.6);
 		}
 		{	/* the bumper cursor: either stick moves it (both add up), full deflection crossing the panel's
 			 * width in about 1.3 s times the "touch_cursor_speed" setting; a small deadzone each keeps it still at rest */
