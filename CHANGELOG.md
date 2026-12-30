@@ -125,6 +125,10 @@
 - **Why Prepare failed was cut at the edge of the launcher's panel**, before it said what to do: now the whole message shows.
 - **RecompLauncher could refuse abyssport with "File formats can't overlap"**: `recomplauncher.json` listed the system
   update's extension twice, as `PUP` and `pup`. Likely cause, not seen happen here.
+- **Settings could go back to their defaults, or a change be lost**, when another program (an antivirus, a backup) held
+  the settings file in the moment abyssport saved it: the file was then written again with the last change alone, or the
+  change was dropped. Now the file stays as it is and the change goes in at the next save. Found in the code and forced
+  in a test; no player reported it.
 - **The launcher closed without a word when the game ran out of memory**: the game ended with the same code as Quit the
   game. Quit has a code of its own now, and the launcher comes back after the other (started from RecompLauncher it still
   closes with the game). Found in the code; the running out itself was not seen happen.

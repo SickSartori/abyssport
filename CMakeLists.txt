@@ -219,6 +219,13 @@ target_compile_options(achievements_test PRIVATE -w)
 target_link_libraries(achievements_test PRIVATE pthread)
 add_test(NAME achievements COMMAND achievements_test)
 
+# The settings files, with another program holding one.
+add_executable(settings_test tests/settings_test.c src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
+target_include_directories(settings_test PRIVATE src/core src/platform)
+target_compile_options(settings_test PRIVATE -w ${ABYSS_COMPAT})
+target_link_libraries(settings_test PRIVATE pthread winmm ws2_32 bcrypt)
+add_test(NAME settings COMMAND settings_test)
+
 # The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
