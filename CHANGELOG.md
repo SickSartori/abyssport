@@ -79,16 +79,17 @@
   The log says so under its `gpu:` line; `RECOMP_GPU_CPU_VFETCH=0` turns it off. Two players with an RX 470 and an RX
   550 got the picture back with that switch; the automatic choice itself has not been tried on a Radeon yet. It costs
   some processor time: about 2 ms a frame in chapter 2 on a laptop.
-- **Full screen when the graphics driver refuses the picture** (issue 30, a Radeon RX 550 where it went wrong after
-  F11): the port kept asking for a new screen in the same moment, for as long as the driver said no. The window froze,
-  and with it, if this came right after F11, the whole game, whose log just ended; and when a new screen could not be
-  made either, the game crashed inside the driver. A driver that never answers did the same, as the port waited for it
-  without end. Now it waits a second at most, skips that frame and tries again, and the game goes on; F11 brings the
-  window back if the screen stays black. AMD's driver is also asked not to take the whole screen for itself, which it
-  may do by its own choice when a window covers it; `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log
-  now says when full screen goes on or off and what the driver refused. All of it was imitated, on an NVIDIA and an
-  Intel card: none of this has been tried on a Radeon, and whether it is what stopped that player's game isn't known
-  yet.
+- **Full screen when the graphics driver refuses the picture** (issue 30, a Radeon RX 550 where it went wrong after F11,
+  and issue 29, an RX 580 with a black screen and a crash): the port kept asking for a new screen in the same moment,
+  for as long as the driver said no. The window froze, and with it, if this came right after F11, the whole game, whose
+  log just ended; and when a new screen could not be made either, the game crashed inside the driver. A driver that
+  never answers did the same, as the port waited for it without end; behind that black screen the game went on and gave
+  no memory back, 22 GB after a minute on the RX 580, until it crashed. Now it waits a second at most, skips that frame
+  and tries again, and the game goes on; F11 brings the window back if the screen stays black. AMD's driver is also
+  asked not to take the whole screen for itself, which it may do by its own choice when a window covers it;
+  `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log now says when full screen goes on or off and what
+  the driver refused. All of it was imitated, on an NVIDIA and an Intel card: none of this has been tried on a Radeon,
+  and whether it brings those two players' picture back isn't known yet.
 - **Drake couldn't cross the log in chapter 11** with the keyboard or a controller without a gyro (issue 26): he stopped
   on it, or turned around near its end again and again. Left and right were kept from the game on every beam, as they
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt
@@ -112,11 +113,11 @@
   graphics card's copy, made for the first one (with fewer levels, the old ones stayed in use). Each number of levels
   now has its own copy. Read in the player's crash report and forced here, where it crashed the same way; it was not
   seen happen by itself.
-- **Crash reports say where the game crashed**: the lines under `== crash` began with the report's own code, and an issue
-  got little else, so the one in issue 29 doesn't say why (it is still open, and so is 25). They now begin where it
-  happened, with the game's functions (`fn_811e1016`) and the thread. A thread that ran out of stack closed the game
-  with nothing in the log: it is reported as well. The launcher writes the game's exit code at the end of `abyss.log`,
-  whatever closed it.
+- **Crash reports say where the game crashed**: the lines under `== crash` began with the report's own code, and an
+  issue got little else. They now begin where it happened, with the game's functions (`fn_811e1016`) and the thread. A
+  thread that ran out of stack closed the game with nothing in the log: it is reported as well. The launcher writes the
+  game's exit code at the end of `abyss.log`, whatever closed it: issue 25, a game that closed in chapter 15 with
+  nothing in its log, is still open.
 - **The whole game stopped when the sound device stopped taking sound**: a device that is there but plays nothing (its
   driver restarted, or it changed state) held the game's sound for ever, and the next chapter never loaded. After half a
   second the game now goes on without sound, at its own speed, and the sound comes back when the device does; the log
