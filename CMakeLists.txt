@@ -60,13 +60,13 @@ FetchContent_MakeAvailable(zlib)
 FetchContent_Declare(SDL3
     URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
     URL_HASH SHA256=f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f
-    PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_sdl.cmake"
 )
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL3)
+include(cmake/patch_sdl.cmake)
 
 # FFmpeg (LGPL 2.1 or later, this build of it): the H.264 decoder behind the game's films. A ready-made build for
 # Windows with shared libraries, downloaded at configure time, pinned by release and hash; only libavcodec and

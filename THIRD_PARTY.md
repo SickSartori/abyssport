@@ -23,5 +23,5 @@ and the release carries them in `licenses/`.
 | [Capstone](https://www.capstone-engine.org) 5.0.9, in the release's Python | BSD 3-clause | its `dist-info` |
 | [PyCryptodome](https://www.pycryptodome.org) 3.24.0, in the release's Python | BSD 2-clause | its `dist-info` |
 
-SDL 3.4.20 (zlib licence) is linked into the programs with changes of ours to its Vulkan renderer, made as it is unpacked and
+SDL 3.4.20 (zlib licence) is linked into the programs with changes of ours to its Vulkan renderer, made at configure time and
 marked `abyssport:` in its source: `cmake/patch_sdl.cmake`.

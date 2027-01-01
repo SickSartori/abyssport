@@ -1,10 +1,11 @@
-# Our changes to SDL 3.4.20's Vulkan renderer, made as it is unpacked (CMakeLists.txt; the working directory is its source):
-# full screen on a Radeon (issue 30). An SDL whose text differs stops the configure: look at each change again then.
-set(file src/gpu/vulkan/SDL_gpu_vulkan.c)
-file(READ ${file} text)
-if(text MATCHES "abyssport:")
-    return()
+# Our changes to SDL 3.4.20's Vulkan renderer, made at configure time (CMakeLists.txt includes this): full screen on a Radeon
+# (issue 30). An SDL whose text differs stops the configure: look at each change again then. Always from SDL's own text, kept
+# beside it: a build folder from before a change here gets it too.
+set(file "${sdl3_SOURCE_DIR}/src/gpu/vulkan/SDL_gpu_vulkan.c")
+if(NOT EXISTS "${file}.orig")
+    file(COPY_FILE "${file}" "${file}.orig")
 endif()
+file(READ "${file}.orig" text)
 function(change from to)
     string(FIND "${text}" "${from}" first)
     string(FIND "${text}" "${from}" last REVERSE)
@@ -119,4 +120,7 @@ change([==[
 #undef CHECK
 ]==])
 
-file(WRITE ${file} "${text}")
+file(READ "${file}" before)
+if(NOT "${before}" STREQUAL "${text}")
+    file(WRITE "${file}" "${text}")
+endif()
