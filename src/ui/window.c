@@ -1536,6 +1536,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
 			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
 			last_paced_us = now_us();
+			/* the same picture again only for what moves on top of it, or 30 times a second at least: a 180 Hz display showed each frame of
+			 * a 40 fps scene four or five times, and the game's thread waits for the renderer's lock through each one (below) */
+			static uint64_t shown_us;
+			if (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && !overlay_is_open() && !overlay_dialog_active() && !swap_dirty && last_paced_us - shown_us < 33000) continue;
+			shown_us = last_paced_us;
 		}
 		uint64_t t_blit0 = now_us();
 		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu);
