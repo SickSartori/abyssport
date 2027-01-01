@@ -108,13 +108,14 @@
 - **The F1 menu could close by itself as soon as it opened** (issue 24), until Alt+Tab: closed with Escape, or with Enter
   on Resume, it never learned that the key had been let go, took it as still held and closed again at the next F1. F11
   now also works while the menu is open.
-- **The photo camera and the sniper scope turned slowly with the mouse, whatever the sensitivity** (issue 24): with Direct
-  mouse aim the port turns the game's ordinary camera itself, but those two ask for the turn in another way, and all
-  they got was a slight push on the stick. Now, where no camera takes the mouse directly, it works as the right stick,
-  as F8 made it do by hand, and goes back to direct by itself. The same quick stroke turned the photo camera 5 degrees
-  before and 36 now (39 with F8). A slow one now turns it less than before, finer to aim with (2 degrees where the push
-  gave 10, again as with F8); the sensitivity counts for both. The ordinary view turns as before. The scope takes the
-  same way, and has not been tried.
+- **The mouse didn't turn the view by the same amount every time** (issue 24), worst in the photo camera and the sniper
+  scope. Those two got only a slight push on the stick, slow whatever the sensitivity. Everywhere else the turn went
+  with how long the frame had taken: when the frame rate moved, the mouse's speed moved with it. And a very slow hand,
+  one step of the mouse now and then, could be lost or turn too far. Now each step turns the view by the same angle, in
+  every frame and in every view: on foot, aiming, in the photo camera and in the scope, measured at 30 and at 60 frames
+  per second with the mouse moved by a script. The sensitivity counts for all of them, and in the ordinary view it
+  stays what it was: a step turns half as much with the 60 setting as with 30, as it always did. Where a view doesn't
+  take the mouse, it still works as the right stick, as with F8.
 - **A crash in the middle of the game** (issue 21, after almost three hours of play): when the memory of a texture came
   back with another of the same size and format but more mip levels, the port wrote those levels past the end of the
   graphics card's copy, made for the first one (with fewer levels, the old ones stayed in use). Each number of levels
