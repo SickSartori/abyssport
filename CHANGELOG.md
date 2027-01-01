@@ -51,6 +51,10 @@
 - **Making the game takes less time**: the compiling went from 120 to 93 seconds on a PC with 16 threads. The list of
   the game's 32,000 functions was written in a way the compiler took almost a minute on; now it takes a second, and
   looking a function up while you play is faster as well. A game already made keeps its own list, which works as before.
+- **The log no longer shows your Windows user name**: it was in the path of every save the game opened, and players
+  attach their logs to public reports. Now there are stars in its place, in the logs older versions left too, when the
+  launcher opens. The dump in `abyss-crash-report.zip` keeps pieces of the game's memory and usually still holds it. The log
+  also begins with the day and time it was started.
 - **On RecompLauncher** the game's page says that Play goes straight into the game, and what PC and disk space it needs.
   `recomplauncher.json` lists the ids of the three copies it takes (issue 19); RecompLauncher doesn't read a Vita copy's
   id yet, so nothing changes there for now.

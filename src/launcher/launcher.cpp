@@ -1071,6 +1071,8 @@ private:
     bool copy_old_saves();
     bool crash_ready_ = false;
     std::string crash_summary_;
+    // (the game hides them in the lines it prints most; this takes the rest, and the logs of older versions)
+    void hide_names_in_logs() { for (const char* name : {"abyss.log", "abyss-previous.log"}) crash_report::hide_user_names_in(logs_directory() / name); }
     void check_crash() { if (game_ready_) crash_ready_ = crash_report::make(logs_directory(), crash_summary_) || crash_ready_; }
     void show_log();
     void report_problem();
@@ -1476,6 +1478,7 @@ void Launcher::find_game() {
             break;
         }
     }
+    hide_names_in_logs();   // (the launcher closed with the game: a crash of the PC, both stopped from outside)
     check_crash();
     if (game_ready_) {
         if (FILE* file = std::fopen((game_directory_ / ".." / "version").string().c_str(), "r")) {
@@ -1846,7 +1849,13 @@ void Launcher::start_game() {
     HANDLE log = CreateFileW((logs / "abyss.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log != INVALID_HANDLE_VALUE) {   // the log's first lines: where the player's files are, and what happened to old saves
         const auto folder = data_directory_.u8string();
-        const std::string head = "abyssport " ABYSS_VERSION + std::string(outdated_ ? " (the game compiled by an older version)" : "") + ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + saves_note_;
+        SYSTEMTIME here = {}, utc = {};
+        GetLocalTime(&here);
+        GetSystemTime(&utc);
+        char started_at[80];
+        std::snprintf(started_at, sizeof(started_at), "session: started %04u-%02u-%02u %02u:%02u (%02u:%02u UTC)\n", here.wYear, here.wMonth, here.wDay, here.wHour, here.wMinute, utc.wHour, utc.wMinute);
+        std::string head = "abyssport " ABYSS_VERSION + std::string(outdated_ ? " (the game compiled by an older version)" : "") + ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + started_at + saves_note_;
+        hide_user_names(head.data(), head.size());
         DWORD written = 0;
         WriteFile(log, head.data(), static_cast<DWORD>(head.size()), &written, nullptr);
     }
@@ -1880,6 +1889,7 @@ void Launcher::start_game() {
         WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
         CloseHandle(log);
     }
+    hide_names_in_logs();
     if (exit_code == 6 || (outdated_ && exit_code == 3)) {  // the player quit the game, not back to the launcher (window.c; 3 up to 0.1.3): it closes as well
         done_ = true;
         return;

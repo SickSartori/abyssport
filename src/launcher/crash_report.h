@@ -14,6 +14,8 @@
 #include <iterator>
 #include <string>
 
+#include "user_names.h"
+
 namespace crash_report {
 
 constexpr uint32_t crc32(const char* data, size_t size) {
@@ -31,6 +33,26 @@ inline bool read_file(const std::filesystem::path& path, std::string& out) {
     if (!file) return false;
     out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     return !file.bad();
+}
+
+// The user's name in a log as the game left it. In place, over the same bytes, so nothing of the log can be lost; the
+// file keeps its date, which tells make() below whose crash a dump is.
+inline void hide_user_names_in(const std::filesystem::path& path) {
+    try {
+        std::error_code error;
+        const auto time = std::filesystem::last_write_time(path, error);
+        std::string log;
+        if (error || !read_file(path, log)) return;
+        const std::string before = log;
+        hide_user_names(log.data(), log.size());
+        if (log == before) return;
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        if (!file) return;
+        file.write(log.data(), static_cast<std::streamsize>(log.size()));
+        file.close();
+        std::filesystem::last_write_time(path, time, error);
+    } catch (const std::exception&) {  // out of memory: the log stays as it is
+    }
 }
 
 inline void put(std::string& out, uint32_t value, int bytes) {

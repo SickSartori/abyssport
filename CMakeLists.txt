@@ -226,6 +226,11 @@ target_compile_options(settings_test PRIVATE -w ${ABYSS_COMPAT})
 target_link_libraries(settings_test PRIVATE pthread winmm ws2_32 bcrypt)
 add_test(NAME settings COMMAND settings_test)
 
+# The user's name out of the logs, which players put on GitHub.
+add_executable(user_names_test tests/user_names_test.cpp)
+target_include_directories(user_names_test PRIVATE src/core src/launcher)
+add_test(NAME user_names COMMAND user_names_test)
+
 # The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

@@ -37,6 +37,7 @@
 #include "guestwatch.h"
 #include "metrics.h"
 #include "settings.h"
+#include "user_names.h"
 #include "ssao.h"
 #include "vfetch.h"
 #ifdef RECOMP_MTL_ARCHIVE
@@ -5107,7 +5108,8 @@ static void recipes_load(void) {   /* once, on the render thread: the shipped re
 	else { struct stat st; char last = '\n'; if (!fstat(rc.fd, &st) && st.st_size > 0) { int r2 = open(local, O_RDONLY); if (r2 >= 0) { if (pread(r2, &last, 1, st.st_size - 1) != 1) last = '\n'; close(r2); } }
 		if (last != '\n' && write(rc.fd, "\n", 1) != 1) { close(rc.fd); rc.fd = -1; } }   /* (after a line cut short) */
 	rc.state = 1;
-	fprintf(stderr, "    gpu: shader recipes: %d shaders and %d pipelines (%d shaders from %s)%s\n", rc.nr, rc.np, nship, paths[0] ? paths[0] : "no shipped set", rc.fd < 0 ? ", not recording" : "");
+	char from[1024]; snprintf(from, sizeof from, "%s", paths[0] ? paths[0] : "no shipped set"); hide_user_names(from, strlen(from));
+	fprintf(stderr, "    gpu: shader recipes: %d shaders and %d pipelines (%d shaders from %s)%s\n", rc.nr, rc.np, nship, from, rc.fd < 0 ? ", not recording" : "");
 	/* the loader: the recipes' programs out of the game's own files (gxp_index.c), for the warm-up (recipes_warm) */
 	const char *off = getenv("RECOMP_SHADER_LOADER"), *cache = shader_cache_dir();
 	char app0[1024], p[1100]; snprintf(p, sizeof p, "%s/app0", getenv("RECOMP_FS") ? getenv("RECOMP_FS") : "fs");

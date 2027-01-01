@@ -18,6 +18,7 @@
 #include "gxp_index.h"
 #include "platform.h"
 #include "psarc.h"
+#include "user_names.h"
 #include "usse.h"
 #include <dirent.h>
 #include <errno.h>
@@ -232,8 +233,9 @@ static void *index_main(void *arg) {
 	}
 	qsort(gi.have, (size_t)gi.nhave, sizeof *gi.have, have_cmp);
 	for (int i = 0; i < gi.nsrc; i++) if (gi.src[i].psarc) psarc_close(&gi.src[i].ps);
+	char under[sizeof gi.app0]; snprintf(under, sizeof under, "%s", gi.app0); hide_user_names(under, strlen(under));
 	fprintf(stderr, "    gxp index: %d programs in %d files under %s (%s in %.1f s); %d of the %d the shader recipes want read in %.0f ms\n",
-	        gi.nloc, gi.nsrc, gi.app0, cached ? "from the cache" : "scanned", t1 - t0, gi.nhave, nunique, (now_s() - t1) * 1e3);
+	        gi.nloc, gi.nsrc, under, cached ? "from the cache" : "scanned", t1 - t0, gi.nhave, nunique, (now_s() - t1) * 1e3);
 	free(gi.loc); gi.loc = 0; gi.nloc = gi.cap = 0;
 	__atomic_store_n(&gi.ready, 1, __ATOMIC_RELEASE);
 	return 0;

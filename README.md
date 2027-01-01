@@ -183,8 +183,8 @@ at the next start, which "Back to the launcher" makes one click away.
   About page opens the folder (Logs, Open the folder). Attach the log to a bug report, and press F5 just before the
   problem if you can: it writes a marker in the log. After a crash the launcher makes `abyss-crash-report.zip` (the
   log and a dump of the crash) and offers **Report the crash**: it opens a new GitHub issue with the crash filled in,
-  and the folder with the zip to attach. Nothing is sent by itself. The dump leaves out the paths of the files it
-  lists, but the log may hold your Windows user name in a path: look before you attach it.
+  and the folder with the zip to attach. Nothing is sent by itself. From 0.1.4 your Windows user name is
+  stars in the log. The dump keeps pieces of the game's memory, and usually the name with them: attach it only if you don't mind.
 - **The game is not smooth**: choose the Original style, a lower internal resolution, the reduced world resolution, or 30
   frames per second.
   From 0.1.3 the game presents with vsync; if it runs worse than with 0.1.2, start it with the environment variable
