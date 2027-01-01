@@ -115,7 +115,7 @@ def main():
     print("linking", flush=True)
     os.makedirs(os.path.dirname(program), exist_ok=True)
     tmp = program + ".new.exe"
-    r = subprocess.run([cxx, "-O2", "-static"] + objects + ["-L", lib] + [os.path.join(lib, l) if l.endswith(".a") else l for l in LIBS] +
+    r = subprocess.run([cxx, "-O2", "-static", "-Wl,--wrap=recomp_lookup"] + objects + ["-L", lib] + [os.path.join(lib, l) if l.endswith(".a") else l for l in LIBS] +
                        ["-l" + l for l in SYSLIBS] + ["-o", tmp], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     if r.returncode:
         sys.stdout.write(r.stdout[-4000:]); die("linking failed")

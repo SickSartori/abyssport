@@ -47,13 +47,16 @@
 - **Less work for the processor in open views** (issue 24): where the game draws most, as over the cliff of
   chapter 5 (about 1,350 draws a frame), it is the processor that sets the pace, on a single thread. What that thread
   worked out again at every draw is now quicker: from about 12.9 to 11.8 ms a frame on a laptop, some 8% less, with the
-  same picture. A slower processor probably still falls below 60 frames per second there.
+  same picture. The port now also remembers where the game's 32,000 functions are instead of searching for them at every
+  call. With the next point, that is some 7 to 10% less again in the same view (from 12.5 to 11.2 ms, and from 11.6 to
+  10.8 on a game made by 0.1.3 and then updated). A slower processor probably still falls below 60 frames per second there.
 - **Nothing drawn twice on a fast screen**: when the game had no new picture ready, the window showed the last one again
   at every refresh, and on a 180 Hz screen that was several times a frame, each of them holding the game up. Now it
-  waits for the new one, unless the menu is open: 0.4 ms less a frame in the same view, with a 180 Hz screen imitated.
+  waits for the new one, unless the menu is open: the game waited 0.4 ms a frame for it in the same view, with a 180 Hz
+  screen imitated, and now almost nothing.
 - **Making the game takes less time**: the compiling went from 120 to 93 seconds on a PC with 16 threads. The list of
-  the game's 32,000 functions was written in a way the compiler took almost a minute on; now it takes a second, and
-  looking a function up while you play is faster as well. A game already made keeps its own list, which works as before.
+  the game's 32,000 functions was written in a way the compiler took almost a minute on; now it takes a second. A
+  game already made keeps its own list, which works as before.
 - **The log no longer shows your Windows user name**: it was in the path of every save the game opened, and players
   attach their logs to public reports. Now there are stars in its place, in the logs older versions left too, when the
   launcher opens. The dump in `abyss-crash-report.zip` keeps pieces of the game's memory and usually still holds it. The log

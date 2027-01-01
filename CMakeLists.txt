@@ -184,6 +184,7 @@ if(ABYSS_GAME_SOURCES)
 # The program: the game's code linked to the runtime, as tools/build_game.py links it on the player's PC.
 add_executable(abyss)
 target_link_libraries(abyss PRIVATE abyssgame "$<LINK_LIBRARY:WHOLE_ARCHIVE,abyssrt>")
+target_link_options(abyss PRIVATE -Wl,--wrap=recomp_lookup)   # (a table in front of it: src/core/main.c)
 file(GLOB ABYSS_FFMPEG_DLLS "${ffmpeg_SOURCE_DIR}/bin/avcodec-*.dll" "${ffmpeg_SOURCE_DIR}/bin/avutil-*.dll"
                             "${ffmpeg_SOURCE_DIR}/bin/swresample-*.dll")
 add_custom_command(TARGET abyss POST_BUILD

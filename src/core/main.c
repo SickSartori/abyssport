@@ -124,11 +124,26 @@ static int nmodules;
 void recomp_register_module(const char *name, GuestFn (*lookup)(uint32_t), const char *(*import_name)(uint32_t), int (*is_arm)(uint32_t)) {
 	if (nmodules < 16) modules[nmodules++] = (Module){name, lookup, import_name, is_arm};
 }
-GuestFn guest_lookup(uint32_t a) {
-	GuestFn f = recomp_lookup(a);
+/* the recompiled function at an address: asked at every indirect call (each virtual one) and every call into Sony's libraries, 8% of the
+ * game's thread in its heaviest views, as the generated code searches 32,000 functions for it. The answers given before, none included,
+ * are in a table: address << 32 | the function's distance from recomp_is_arm (0: none), one word, so that threads cannot tear it. In
+ * front of the generated code's own calls by the linker (--wrap: CMakeLists.txt, build_game.py), so that an update has nothing of the
+ * game to compile again. */
+extern GuestFn __real_recomp_lookup(uint32_t a); extern int recomp_is_arm(uint32_t a);
+static GuestFn lookup_kept(uint32_t a, uint64_t *seen, GuestFn (*search)(uint32_t)) {
+	uint64_t *const s = &seen[(a >> 1 ^ a >> 14) & 8191], e = __atomic_load_n(s, __ATOMIC_RELAXED);
+	if (e >> 32 == a && e) return (int32_t)e ? (GuestFn)((intptr_t)recomp_is_arm + (int32_t)e) : 0;
+	const GuestFn f = search(a); const intptr_t d = f ? (intptr_t)f - (intptr_t)recomp_is_arm : 0;
+	if (d == (int32_t)d) __atomic_store_n(s, (uint64_t)a << 32 | (uint32_t)d, __ATOMIC_RELAXED);
+	return f;
+}
+GuestFn __wrap_recomp_lookup(uint32_t a) { static uint64_t seen[8192]; return lookup_kept(a, seen, __real_recomp_lookup); }
+static GuestFn search_modules(uint32_t a) {
+	GuestFn f = __real_recomp_lookup(a);
 	for (int i = 0; !f && i < nmodules; i++) f = modules[i].lookup(a);
 	return f;
 }
+GuestFn guest_lookup(uint32_t a) { static uint64_t seen[8192]; return lookup_kept(a, seen, search_modules); }
 static const char *import_name_any(uint32_t a) {
 	const char *n = recomp_import_name(a);
 	for (int i = 0; !n && i < nmodules; i++) n = modules[i].import_name(a);
