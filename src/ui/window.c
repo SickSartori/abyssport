@@ -1158,12 +1158,16 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * events, which reached it only while it was open -- a pad connected during play then did nothing in the menu
 			 * (2026-11-30, the user's session: the pad joined at frame 2590, the menu opened with Select+Start ignored it) */
 			if ((e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) && !overlay_is_open() && !overlay_dialog_active()) overlay_process_event(&e);
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F11) window_set_fullscreen(!settings_int("fullscreen", 0));   /* as the launcher's Window mode row says */
 			/* exclusive while open: the menu gets every key/mouse/gamepad event instead of the game
 			 * (which is paused anyway -- display.c) */
 			if (overlay_is_open()) { overlay_process_event(&e); continue; }
 			/* the save-data dialog waiting on the player (overlay_dialog_active): it has the keys and the mouse;
 			 * the game is polling the dialog, not the pad */
 			if (overlay_dialog_active()) { overlay_process_event(&e); continue; }
+			/* closed: ImGui still sees a key let go. Escape closes the menu as it goes down: never seen to go up, it stayed held,
+			 * and its repeat closed the menu again right after the next F1 (issue 24; Enter on Resume did the same) */
+			if (e.type == SDL_EVENT_KEY_UP) overlay_process_event(&e);
 			/* closed: ImGui still sees the mouse (and the window's focus/enter/leave); a press or a move it has
 			 * claimed (the pointer over something of its own, as of the last frame drawn) never becomes a touch
 			 * below. A release always falls through: letting a touch go is never wrong (ImGui doesn't claim a
@@ -1181,7 +1185,6 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (menu_event(&e)) continue;   /* a game menu on screen: the D-pad, the arrows, Cross and Circle move and touch in it */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F12) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (F12)\n"); }
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) metrics_osd_cycle();
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F11) window_set_fullscreen(!settings_int("fullscreen", 0));   /* as the launcher's Window mode row says */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F5) {   /* a marker in the log: "that just happened" for a bug report (a doubled voice line, a glitch) */
 				static int n; n++; extern uint64_t display_frames(void);
 				fprintf(stderr, "user mark %d at frame %llu\n", n, (unsigned long long)display_frames());

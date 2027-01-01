@@ -92,8 +92,8 @@
   and tries again, and the game goes on; F11 brings the window back if the screen stays black. AMD's driver is also
   asked not to take the whole screen for itself, which it may do by its own choice when a window covers it;
   `RECOMP_FULLSCREEN_EXCLUSIVE=1` gives it that choice back. The log now says when full screen goes on or off and what
-  the driver refused. All of it was imitated, on an NVIDIA and an Intel card: none of this has been tried on a Radeon,
-  and whether it brings those two players' picture back isn't known yet.
+  the driver refused. A player with a Radeon RX 7600 went in and out of full screen many times without a black screen;
+  whether it brings those two players' picture back, on their older cards, isn't known yet.
 - **Drake couldn't cross the log in chapter 11** with the keyboard or a controller without a gyro (issue 26): he stopped
   on it, or turned around near its end again and again. Left and right were kept from the game on every beam, as they
   tilt there, but that log has no balance to keep and is seen from its side, so they are the way along it. Now they tilt
@@ -104,7 +104,10 @@
   back after every dab, waiting for the graphics card each time. Now it copies it once or twice a frame, and doesn't
   wait for each dab. With that state forced on an NVIDIA laptop, fast strokes on a rubbing in the village ran at 22 to
   34 frames per second and now stay at 60, as slow ones already did there; the finished rubbing, its page in the journal
-  and the save are the same. Not tried on a Radeon, where a player saw it.
+  and the save are the same. The player who saw it, on a Radeon RX 7600, now has 60 all through a rubbing.
+- **The F1 menu could close by itself as soon as it opened** (issue 24), until Alt+Tab: closed with Escape, or with Enter
+  on Resume, it never learned that the key had been let go, took it as still held and closed again at the next F1. F11
+  now also works while the menu is open.
 - **The photo camera and the sniper scope turned slowly with the mouse, whatever the sensitivity** (issue 24): with Direct
   mouse aim the port turns the game's ordinary camera itself, but those two ask for the turn in another way, and all
   they got was a slight push on the stick. Now, where no camera takes the mouse directly, it works as the right stick,
