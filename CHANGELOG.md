@@ -31,6 +31,11 @@
   game's 55 trophies as you earn it, and the launcher's list for the game shows the notice and keeps it. The trophies a
   save already has are sent too, as earned before: the game gave them up to now, but nobody was told. The debug menu
   makes them Casual, out of the rankings. Tried here with a stand-in for the launcher, not with RecompLauncher itself.
+- **Quitting is asked first**: Quit and Back to the launcher in the F1 menu, Quit in the launcher and Default keys now
+  ask, with Cancel selected, as what you did after the last save is lost. The window's own close button closes at once,
+  as before.
+- **A crash is said at once**: when the game crashes, the launcher comes back with a notice that offers to report it,
+  over its first page, which had it on a line. From RecompLauncher, where Play starts the game by itself, the line stays.
 
 ### Changed
 
@@ -69,6 +74,8 @@
 
 ### Fixed
 
+- **Two launchers could run on the same saves**: two games would have saved over each other, and the second launcher
+  moved the log the first game was writing. Now a second one says that abyssport is already open, and closes.
 - **A computer without Vulkan was told nothing useful** (issue 32): the game draws with Vulkan only, while the README and
   RecompLauncher's page also said Direct3D 12. With neither, the launcher closed with "No supported SDL_GPU backend
   found!"; with Direct3D 12 alone it opened, prepared the game, and the game then showed a black window. Now the

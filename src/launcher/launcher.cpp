@@ -10,7 +10,7 @@
 // quits; ABYSS_LAUNCHER_PAGE=0..3 and ABYSS_LAUNCHER_TAB=n choose what it shows. ABYSS_LAUNCHER_AUTOPLAY=<seconds>
 // presses Play by itself and quits when the game ends. ABYSS_LAUNCHER_PREPARE=<copy>|<PUP> (a release) chooses the
 // two, presses Prepare, and quits when it ends: exit code 0 when the game is then ready. ABYSS_LAUNCHER_LANGUAGE=
-// en|it|pt|es speaks that language. ABYSS_LAUNCHER_PLAY=1 (RecompLauncher) presses Play once the game is ready.
+// en|it|pt|es speaks that language. ABYSS_LAUNCHER_ASK=1..4 puts a question in the picture (Launcher::Ask). ABYSS_LAUNCHER_PLAY=1 (RecompLauncher) presses Play once the game is ready.
 //
 // The same pages are the game's menu (F1): built into the runtime with ABYSS_LAUNCHER_IN_GAME, drawn by
 // src/ui/overlay.cpp over the paused game (launcher_game.h), as mc3port's launcher is its in-game menu.
@@ -834,11 +834,20 @@ ImU32 fade(ImU32 colour, float alpha = 1) {
 ImU32 mix(ImU32 a, ImU32 b, float t) {
     return ImGui::ColorConvertFloat4ToU32(ImLerp(ImGui::ColorConvertU32ToFloat4(a), ImGui::ColorConvertU32ToFloat4(b), t));
 }
+// A text of one place only, beside its use.
+const char* in_language(const char* english, const char* italian, const char* portuguese, const char* spanish) {
+    const std::string language = launcher_language();
+    return language == "it" ? italian : language == "pt" ? portuguese : language == "es" ? spanish : english;
+}
 float ease_out(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return 1 - (1 - t) * (1 - t) * (1 - t);
 }
+// A question is over everything (Launcher::ask_dialog): what is under it takes no keys, wheel or clicks, until the keys
+// that answered it are let go (a held Esc repeats, and would go on to close the menu).
+bool g_asking = false;
 bool key_pressed(std::initializer_list<ImGuiKey> keys) {
+    if (g_asking) return false;
     for (const ImGuiKey key : keys) {
         if (ImGui::IsKeyPressed(key)) return true;
     }
@@ -846,6 +855,7 @@ bool key_pressed(std::initializer_list<ImGuiKey> keys) {
 }
 // Held keys repeat at a menu's pace (0.4 s, then every 0.15 s), not ImGui's 20 a second.
 bool menu_key_pressed(std::initializer_list<ImGuiKey> keys) {
+    if (g_asking) return false;
     for (const ImGuiKey key : keys) {
         if (ImGui::GetKeyPressedAmount(key, 0.4f, 0.15f) > 0) return true;
     }
@@ -923,6 +933,15 @@ private:
     void after_frame(float now);
     void back_to_menu();
     void leave_page_on_left();
+    // Asked first, over everything: back to the launcher, quit, the default keys; and the notice after a crash.
+    enum class Ask { kNone, kLauncher, kQuit, kKeys, kCrash };
+    void ask(Ask what);
+    void ask_dialog();
+    void ask_keys();
+    Ask ask_ = Ask::kNone;
+    bool ask_yes_ = false;   // the button selected: Cancel until moved
+    int ask_frame_ = 0;
+    float ask_since_ = 0;
     void claim_focus() {
         if (!focus_panel_) return;
         ImGui::SetKeyboardFocusHere();
@@ -932,7 +951,7 @@ private:
     void configure_navigation() {
         constexpr ImGuiConfigFlags kNavigation = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
         ImGuiIO& io = ImGui::GetIO();
-        if (menu_has_focus_) io.ConfigFlags &= ~kNavigation; else io.ConfigFlags |= kNavigation;
+        if (menu_has_focus_ || ask_ != Ask::kNone || g_asking) io.ConfigFlags &= ~kNavigation; else io.ConfigFlags |= kNavigation;
     }
     bool nav_selected() const { return ImGui::IsItemFocused() && !menu_has_focus_ && ImGui::GetCurrentContext()->NavCursorVisible; }
     void focus_frame(ImVec2 a, ImVec2 b) {
@@ -1048,6 +1067,7 @@ private:
     fs::path files_directory() const { std::error_code e; return fs::is_directory(exe_directory_ / "files", e) ? exe_directory_ / "files" : exe_directory_; }
     fs::path data_directory_;
     void find_data_directory();
+    bool only_one();
     void remove_old_layout();
     fs::path logs_directory() const { return data_directory_.empty() ? game_directory_ / "logs" : data_directory_ / "logs"; }
     fs::path saves_directory() const { return data_directory_.empty() ? game_directory_ / "fs" / "savedata0" : data_directory_ / "saves"; }
@@ -1073,6 +1093,7 @@ private:
     std::string crash_summary_;
     // (the game hides them in the lines it prints most; this takes the rest, and the logs of older versions)
     void hide_names_in_logs() { for (const char* name : {"abyss.log", "abyss-previous.log"}) crash_report::hide_user_names_in(logs_directory() / name); }
+    void crash_notice();
     void check_crash() { if (game_ready_) crash_ready_ = crash_report::make(logs_directory(), crash_summary_) || crash_ready_; }
     void show_log();
     void report_problem();
@@ -1140,6 +1161,12 @@ bool Launcher::start() {
     const char* base = SDL_GetBasePath();
     exe_directory_ = base ? fs::path(base) : fs::current_path();
     find_data_directory();
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (!only_one()) {
+        done_ = true;
+        return true;
+    }
+#endif
     remove_old_layout();
 
     // The settings: the game's own file (in the folder it runs from) under the shared one, as the runtime reads them.
@@ -1409,6 +1436,38 @@ void Launcher::find_data_directory() {
     data_directory_ = exe_directory_;
 #endif
 }
+
+#ifndef ABYSS_LAUNCHER_IN_GAME
+// One launcher and one game at a time on a player's folder: two games would save over each other, and a second launcher moves
+// the log the first one's game is writing. The lock's handle goes to the game too (inherited, start_game), which holds it
+// after a launcher that was stopped. Not for a picture (ABYSS_LAUNCHER_SHOT), which only looks.
+bool Launcher::only_one() {
+    if (std::getenv("ABYSS_LAUNCHER_SHOT")) return true;
+    std::error_code error;
+    std::wstring folder = fs::weakly_canonical(data_directory_, error).wstring();
+    if (error) folder = data_directory_.wstring();
+    CharLowerW(folder.data());
+    SECURITY_ATTRIBUTES inherit = {sizeof(inherit), nullptr, TRUE};
+    const std::wstring name = L"Local\\abyssport-" + std::to_wstring(std::hash<std::wstring>()(folder));
+    const HANDLE lock = CreateMutexW(&inherit, FALSE, name.c_str());   // held until the program ends
+    if (!lock || GetLastError() != ERROR_ALREADY_EXISTS) return true;
+    if (std::getenv("ABYSS_LAUNCHER_PREPARE")) {   // a script: its exit code says so
+        prepare_auto_ = true;
+        return false;
+    }
+    if (char* pref = SDL_GetPrefPath(nullptr, "abyssport")) {   // (the language)
+        settings_load_shared((std::string(pref) + "settings.ini").c_str());
+        SDL_free(pref);
+    }
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "abyssport",
+                             in_language("abyssport is already open. If you can't see it, close abyss.exe and abyssport.exe in Task Manager.",
+                                         "abyssport è già aperto. Se non lo vedi, chiudi abyss.exe e abyssport.exe da Gestione attività.",
+                                         "O abyssport já está aberto. Se não o vê, feche abyss.exe e abyssport.exe no Gerenciador de Tarefas.",
+                                         "abyssport ya está abierto. Si no lo ves, cierra abyss.exe y abyssport.exe en el Administrador de tareas."),
+                             nullptr);
+    return false;
+}
+#endif
 
 // A zip of 0.1.3 or later extracted over 0.1.2 or before: the old copies of what is now in files\ and docs\ (python,
 // the compiler, the runtime, the tools, the pictures, the licences, the source: about 5,700 files nothing reads any more)
@@ -2206,7 +2265,7 @@ void Launcher::focus_ring() {
 
 // Left or right on the selected row: -1 or 1; 0 for nothing.
 int Launcher::value_step() {
-    if (!nav_selected() || rebinding_ >= 0) return 0;
+    if (!nav_selected() || rebinding_ >= 0 || g_asking) return 0;
     if (ImGui::GetFrameCount() == entered_page_frame_) return 0;  // the Right that came into the page, not a change
     const auto held = [](ImGuiKey key) { return ImGui::IsKeyDown(key); };
     const bool left = held(ImGuiKey_LeftArrow) || held(ImGuiKey_GamepadDpadLeft);
@@ -2480,12 +2539,7 @@ void Launcher::page_controls() {
         }
         cursor_ += line * 8 + px(10);
         if (rebinding_ >= 0) text(body_bold_, px(18), ImVec2(origin_.x + px(200), origin_.y + cursor_ + px(6)), kAmber, t.press_key);
-        if (small_button(t.default_keys, ImVec2(origin_.x, origin_.y + cursor_), "##defaults")) {
-            for (const Bind& bind : kBinds) settings_set_str(bind.key, bind.def);
-            for (const MouseBind& bind : kMouseBinds) settings_set_str(bind.key, bind.def);
-            settings_save();
-            rebinding_ = -1;
-        }
+        if (small_button(t.default_keys, ImVec2(origin_.x, origin_.y + cursor_), "##defaults")) ask(Ask::kKeys);
         cursor_ += px(44);
     } else if (controls_tab_ == 1) {
         const char* mode_values[] = {"auto", "pad", "kbm"};
@@ -3177,6 +3231,7 @@ void Launcher::frame(float now, float dt) {
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
     list_ = ImGui::GetWindowDrawList();
     const float since = now - start_time_;
+    ask_keys();
     header(since);
     const char* labels[] = {t.play, t.settings, t.controls, t.about, t.quit};
     const Page targets[] = {Page::kPlay, Page::kSettings, Page::kControls, Page::kAbout, Page::kQuit};
@@ -3186,6 +3241,7 @@ void Launcher::frame(float now, float dt) {
     g_alpha = 1;
     ImGui::End();
     after_frame(now);
+    ask_dialog();
 }
 
 // The game's logo (from the player's copy) or its name, and the port's tag under it.
@@ -3261,7 +3317,7 @@ void Launcher::panel(float now) {
     // Scrolling: the wheel over the column, and a newly selected row brought into sight.
     const float overflow = std::max(0.0f, top + cursor_ + px(24) - view_bottom_);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    if (mouse.x >= panel_x && mouse.y < view_bottom_ && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+    if (!g_asking && mouse.x >= panel_x && mouse.y < view_bottom_ && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         scroll_target_ -= ImGui::GetIO().MouseWheel * px(90);
     }
     const ImGuiID nav_id = ImGui::GetCurrentContext()->NavId;
@@ -3327,6 +3383,7 @@ void Launcher::after_frame(float now) {
     // first Prepare) the launcher as usual.
     static const bool play_when_ready = std::getenv("ABYSS_LAUNCHER_PLAY") != nullptr;
     if (play_when_ready && ready && !setup_thread_.joinable()) play_ = done_ = true;
+    if (g_asking) return;
     if (ready && rebinding_ < 0 && ImGui::IsKeyPressed(ImGuiKey_GamepadStart)) play_ = true;  // Start plays from any page
     if (rebinding_ < 0 && cancel_frame_ != ImGui::GetFrameCount() && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))) {
         if (!menu_has_focus_) {
@@ -3338,6 +3395,126 @@ void Launcher::after_frame(float now) {
         }
     }
     leave_page_on_left();
+}
+
+void Launcher::ask(Ask what) {
+    ask_ = what;
+    ask_yes_ = false;
+    ask_frame_ = ImGui::GetFrameCount();
+    ask_since_ = static_cast<float>(ImGui::GetTime());
+    rebinding_ = -1;
+}
+
+// The game crashed: said at once, over the page. Not to a script, nor where Play presses itself (after_frame).
+void Launcher::crash_notice() {
+    for (const char* script : {"ABYSS_LAUNCHER_SHOT", "ABYSS_LAUNCHER_AUTOPLAY", "ABYSS_LAUNCHER_PLAY", "ABYSS_LAUNCHER_PREPARE"}) {
+        if (std::getenv(script)) return;
+    }
+    if (crash_ready_ && !done_) ask(Ask::kCrash);
+}
+
+// At the start of a frame: whether what is under the question takes any input (g_asking).
+void Launcher::ask_keys() {
+    bool held = false;
+    for (const ImGuiKey key : {ImGuiKey_Escape, ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight}) held = held || ImGui::IsKeyDown(key);
+    g_asking = ask_ != Ask::kNone || (g_asking && held);
+}
+
+// The question, in the middle of the screen; Cancel (Close) is the one selected first. Left and right choose, Enter or the
+// confirm button presses, Esc or the back button cancels.
+void Launcher::ask_dialog() {
+    if (ask_ == Ask::kNone) return;
+    const Texts& t = T();
+    const char* lost = in_language("Progress since the last save will be lost.", "I progressi dall'ultimo salvataggio andranno persi.",
+                                   "O progresso desde o último salvamento será perdido.", "Se perderá el progreso desde el último guardado.");
+    const char *heading, *detail = in_game_ ? lost : nullptr, *yes = t.quit, *no = in_language("CANCEL", "ANNULLA", "CANCELAR", "CANCELAR");
+    if (ask_ == Ask::kLauncher) {
+        heading = in_language("BACK TO THE LAUNCHER?", "TORNARE AL LAUNCHER?", "VOLTAR AO LAUNCHER?", "¿VOLVER AL LAUNCHER?");
+        yes = in_language("GO BACK", "TORNA", "VOLTAR", "VOLVER");
+    } else if (ask_ == Ask::kKeys) {
+        heading = in_language("RESET THE KEYS?", "RIPRISTINARE I TASTI?", "RESTAURAR AS TECLAS?", "¿RESTABLECER LAS TECLAS?");
+        detail = in_language("The ones you chose, for the mouse too, will be lost.", "Quelli che hai scelto, anche del mouse, andranno persi.",
+                             "As que você escolheu, também do mouse, serão perdidas.", "Se perderán las que elegiste, también las del ratón.");
+        yes = in_language("RESET", "RIPRISTINA", "RESTAURAR", "RESTABLECER");
+    } else if (ask_ == Ask::kCrash) {
+        heading = in_language("THE GAME CRASHED", "IL GIOCO È ANDATO IN CRASH", "O JOGO FECHOU COM ERRO", "EL JUEGO SE CERRÓ POR UN ERROR");
+        detail = in_language("Report opens GitHub and the folder with abyss-crash-report.zip, to attach. Nothing is sent by itself.",
+                             "Segnala apre GitHub e la cartella con abyss-crash-report.zip, da allegare. Niente viene inviato da solo.",
+                             "Relatar abre o GitHub e a pasta com abyss-crash-report.zip, para anexar. Nada é enviado sozinho.",
+                             "Informar abre GitHub y la carpeta con abyss-crash-report.zip, para adjuntarlo. Nada se envía solo.");
+        yes = in_language("REPORT", "SEGNALA", "RELATAR", "INFORMAR");
+        no = in_language("CLOSE", "CHIUDI", "FECHAR", "CERRAR");
+    } else {
+        heading = in_game_ ? in_language("QUIT THE GAME?", "USCIRE DAL GIOCO?", "SAIR DO JOGO?", "¿SALIR DEL JUEGO?")
+                           : in_language("QUIT ABYSSPORT?", "USCIRE DA ABYSSPORT?", "SAIR DO ABYSSPORT?", "¿SALIR DE ABYSSPORT?");
+        std::lock_guard<std::mutex> lock(setup_lock_);
+        if (setup_running_) detail = in_language("The game is still being prepared: it will stop.", "Il gioco si sta ancora preparando: si fermerà.",
+                                                 "O jogo ainda está sendo preparado: vai parar.", "El juego aún se está preparando: se detendrá.");
+    }
+    const ImVec2 screen(static_cast<float>(width_), static_cast<float>(height_));
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(screen);   // the whole screen: the mouse reaches nothing under it
+    ImGui::Begin("##ask", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                       ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);   // (the page keeps its selection)
+    list_ = ImGui::GetWindowDrawList();
+    g_alpha = ease_out((static_cast<float>(ImGui::GetTime()) - ask_since_) / 0.2f);
+    list_->AddRectFilled(ImVec2(0, 0), screen, fade(IM_COL32(6, 4, 2, 190)));
+    const float pad = px(40), width = px(660), inner = width - 2 * pad, button_h = px(50);
+    const float detail_h = detail ? measure(body_, px(21), detail, inner).y + px(14) : 0;
+    const float height = pad + px(52) + detail_h + px(20) + button_h + pad;
+    const ImVec2 a((screen.x - width) / 2, (screen.y - height) / 2), b(a.x + width, a.y + height);
+    list_->AddRectFilled(a, b, fade(IM_COL32(20, 17, 13, 252)));
+    list_->AddRect(a, b, fade(IM_COL32(255, 255, 255, 28)), 0, 0, px(1));
+    list_->AddRectFilled(a, ImVec2(b.x, a.y + px(3)), fade(kGold));
+    text(black_, px(40), ImVec2(a.x + pad, a.y + pad - px(6)), kInk, heading);
+    if (detail) text(body_, px(21), ImVec2(a.x + pad, a.y + pad + px(52)), kDim, detail, inner);
+
+    int pressed = -1;
+    const char* labels[] = {no, yes};
+    ImVec2 c(a.x + pad, b.y - pad - button_h);
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 size = measure(black_, px(24), labels[i]), d(c.x + size.x + px(56), c.y + button_h);
+        ImGui::SetCursorScreenPos(c);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##answer", ImVec2(d.x - c.x, button_h))) pressed = i;
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            const ImVec2 moved = ImGui::GetIO().MouseDelta;
+            if (moved.x != 0 || moved.y != 0) ask_yes_ = i == 1;
+        }
+        const float on = anim(ImGui::GetID("##on"), ask_yes_ == (i == 1), 16);
+        ImGui::PopID();
+        list_->AddRectFilled(c, d, fade(mix(IM_COL32(255, 255, 255, 24), kGold, on)), px(8));
+        list_->AddRect(c, d, fade(mix(IM_COL32(255, 255, 255, 40), IM_COL32_WHITE, on)), px(8), 0, px(1.5f));
+        text(black_, px(24), ImVec2(c.x + px(28), c.y + (button_h - size.y) / 2), mix(kInk, IM_COL32(18, 14, 6, 255), on), labels[i]);
+        c.x = d.x + px(16);
+    }
+    if (ImGui::GetFrameCount() != ask_frame_) {   // not the key that opened it; no repeats, a held Enter would answer too
+        const auto key = [](std::initializer_list<ImGuiKey> keys) { return std::any_of(keys.begin(), keys.end(), [](ImGuiKey k) { return ImGui::IsKeyPressed(k, false); }); };
+        if (key({ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft})) ask_yes_ = false;
+        if (key({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight})) ask_yes_ = true;
+        if (key({ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_GamepadFaceDown})) pressed = ask_yes_ ? 1 : 0;
+        if (key({ImGuiKey_Escape, ImGuiKey_GamepadFaceRight})) pressed = 0;
+    }
+    g_alpha = 1;
+    ImGui::End();
+    if (pressed < 0) return;
+    const Ask what = std::exchange(ask_, Ask::kNone);
+    g_asking = true;   // until the key is let go (ask_keys)
+    if (pressed == 0) return;
+    if (what == Ask::kLauncher) {
+        leave_ = true;
+    } else if (what == Ask::kKeys) {
+        for (const Bind& bind : kBinds) settings_set_str(bind.key, bind.def);
+        for (const MouseBind& bind : kMouseBinds) settings_set_str(bind.key, bind.def);
+        settings_save();
+    } else if (what == Ask::kCrash) {
+        report_problem();
+    } else if (in_game_) {   // (take_leave closes the game alone, take_exit the launcher as well)
+        (std::getenv("ABYSS_LAUNCHER") ? exit_ : leave_) = true;
+    } else {
+        done_ = true;
+    }
 }
 
 // The page's widgets give the keys back to the menu on the left.
@@ -3374,14 +3551,12 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
         }
     };
     const auto act = [&](int i) {
-        if (in_game_ && targets[i] == Page::kExit) {
-            exit_ = true;
-        } else if (in_game_ && targets[i] == Page::kQuit) {
-            leave_ = true;
+        if (in_game_ && targets[i] == Page::kQuit && count == 5) {   // (started by the launcher: back to it, and kExit after it)
+            ask(Ask::kLauncher);
         } else if (in_game_ && targets[i] == Page::kPlay) {
             resume_ = true;
-        } else if (targets[i] == Page::kQuit) {
-            done_ = true;
+        } else if (action_only(i)) {
+            ask(Ask::kQuit);
         } else if (targets[i] == Page::kPlay && ready) {
             play_ = true;
         } else {
@@ -3502,7 +3677,7 @@ void Launcher::bottom_bar(float since) {
     // Pills with a soft shadow that rise a little under the mouse: glass (`fill` 0) or solid in `fill`.
     const auto button = [&](float width, ImU32 fill) {
         BarButton b{ImVec2(button_x, button_y), false, false};
-        b.hover = ImGui::IsMouseHoveringRect(b.at, ImVec2(button_x + width, button_y + px(36)));
+        b.hover = !g_asking && ImGui::IsMouseHoveringRect(b.at, ImVec2(button_x + width, button_y + px(36)));
         if (b.hover) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             b.at.y -= px(2);
@@ -3636,6 +3811,8 @@ void Launcher::open_in_game() {
     focus_panel_ = false;
     rebinding_ = -1;
     resume_ = leave_ = exit_ = false;
+    ask_ = Ask::kNone;
+    g_asking = false;
     start_armed_ = false;
     start_time_ = page_since_ = opened_at_ = static_cast<float>(ImGui::GetTime());
     // For scripts (the overlay's headless dump), as the launcher's shots: ABYSS_LAUNCHER_PAGE=1..2, ABYSS_LAUNCHER_TAB=n.
@@ -3684,6 +3861,7 @@ void Launcher::frame_in_game(int width, int height) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
     list_ = ImGui::GetWindowDrawList();
+    ask_keys();
     header(since * 2);  // the launcher's entrance, twice as quick
     // started by the launcher: back to it, or quit the game and the launcher both; started alone: quit
     const bool launched = std::getenv("ABYSS_LAUNCHER") != nullptr;
@@ -3695,8 +3873,9 @@ void Launcher::frame_in_game(int width, int height) {
     g_alpha = 1;
     ImGui::End();
 
+    ask_dialog();
     // Back: from the page to the menu, then to Resume's page, then to the game. Start resumes from anywhere.
-    if (rebinding_ < 0 && cancel_frame_ != ImGui::GetFrameCount()) {
+    if (!g_asking && rebinding_ < 0 && cancel_frame_ != ImGui::GetFrameCount()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
             if (!menu_has_focus_) {
                 back_to_menu();
@@ -3753,6 +3932,10 @@ int Launcher::run() {
         return 1;
     }
 #ifndef ABYSS_LAUNCHER_IN_GAME
+    if (done_) {   // (only_one)
+        SDL_Quit();
+        return prepare_auto_ ? 1 : 0;
+    }
     if (settings_int("check_updates", 1) && !std::getenv("RECOMPLAUNCHER") && !std::getenv("ABYSS_LAUNCHER_PLAY")) {   // (off, or RecompLauncher's own updates: nothing is asked)
         updates_.state = 0;
         update_thread_ = std::thread(check_for_updates, &updates_);
@@ -3774,6 +3957,8 @@ int Launcher::run() {
         how_hold_until_ = 1e9f;
         how_since_ = 0.8f;
     }
+    crash_notice();
+    if (const char* what = std::getenv("ABYSS_LAUNCHER_ASK"); what && shot) ask(static_cast<Ask>(std::clamp(std::atoi(what), 1, 4)));
     if (const char* device = std::getenv("ABYSS_LAUNCHER_DEVICE")) how_device_ = std::clamp(std::atoi(device), 0, 2);   // (0 keyboard and mouse, 1 DualSense, 2 Xbox)
     SDL_GPUTexture* offscreen = nullptr;
     Uint64 last = SDL_GetPerformanceCounter();
@@ -3848,6 +4033,7 @@ int Launcher::run() {
         if (play_) {
             play_ = false;
             start_game();
+            crash_notice();
             last = SDL_GetPerformanceCounter();
         }
     }
