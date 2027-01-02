@@ -65,6 +65,7 @@
 #include "saves_backup.h"
 #include "update_check.h"
 #ifndef ABYSS_LAUNCHER_IN_GAME
+#include "launcher_music.h"
 #include "update_install.h"
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan_core.h>   // (SDL's copy: game_card)
@@ -984,6 +985,7 @@ private:
     void start_update_download();
     void install_update();
     std::thread download_thread_;
+    LauncherMusic music_;
     bool install_requested_ = false;   // Install pressed: done between frames
     int download_shown_ = 0;
     // The copies of the saves (saves_backup.h), read again after each change.
@@ -1325,6 +1327,7 @@ void Launcher::stop() {
     if (setup_thread_.joinable()) cancel_setup();   // closing the launcher ends the tools and compilers too
     updates_.cancel = true;
 #ifndef ABYSS_LAUNCHER_IN_GAME
+    music_.close();
     if (download_thread_.joinable()) download_thread_.join();
 #endif
     if (update_thread_.joinable()) update_thread_.join();
@@ -1943,6 +1946,9 @@ void Launcher::setup_rows() {
 // The game, as play.cmd starts it: in its own folder, told which libraries to load and where its shader recipes are.
 // The launcher's window is hidden meanwhile and comes back when the game ends.
 void Launcher::start_game() {
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    music_.close();
+#endif
     settings_save();
     SetEnvironmentVariableA("RECOMP_MODULES", "libc.img,libgxm_es4.img,libgpu_es4.img,libfios2.img,libscemp4.img");
     SetEnvironmentVariableA("RECOMP_TITLE", "PCSA00029");
@@ -2662,6 +2668,10 @@ void Launcher::page_settings() {
     } else {
         row(t.volume, nullptr);
         number("volume", 1.0f, 0, 1, "%.2f");
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        row(in_language("Launcher music", "Musica del launcher", "Música do launcher", "Música del launcher"), nullptr);
+        number("launcher_music", 70, 0, 100, "%.0f");
+#endif
     }
 }
 
@@ -4232,6 +4242,10 @@ int Launcher::run() {
     crash_notice();
     if (const char* what = std::getenv("ABYSS_LAUNCHER_ASK"); what && shot) ask(static_cast<Ask>(std::clamp(std::atoi(what), 1, 4)));
     if (const char* device = std::getenv("ABYSS_LAUNCHER_DEVICE")) how_device_ = std::clamp(std::atoi(device), 0, 2);   // (0 keyboard and mouse, 1 DualSense, 2 Xbox)
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    const char* volume = std::getenv("RECOMP_VOLUME");   // (a test's 0 silences the launcher too)
+    const bool music_on = !shot && !prepare_auto_ && !std::getenv("ABYSS_LAUNCHER_AUTOPLAY") && !std::getenv("ABYSS_LAUNCHER_PLAY") && !(volume && std::atof(volume) <= 0);
+#endif
     SDL_GPUTexture* offscreen = nullptr;
     Uint64 last = SDL_GetPerformanceCounter();
     while (!done_) {
@@ -4248,6 +4262,12 @@ int Launcher::run() {
         if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) SDL_free(pads);
         pad_connected_ = count > 0;
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (music_on) {
+            const bool heard = game_ready_ && !setup_thread_.joinable() && !(SDL_GetWindowFlags(window_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+            music_.update(game_directory_ / "fs" / "app0" / "gamedata.bin", heard ? 0.6f * std::clamp(static_cast<float>(settings_float("launcher_music", 70)), 0.0f, 100.0f) / 100 : 0.0f);
+        }
+#endif
         SDL_GetWindowSizeInPixels(window_, &width_, &height_);
         if (width_ <= 0 || height_ <= 0) {
             SDL_Delay(30);

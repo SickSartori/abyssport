@@ -240,6 +240,10 @@ if(WIN32)
     target_include_directories(update_install_test PRIVATE src/launcher)
     target_link_libraries(update_install_test PRIVATE winhttp wintrust crypt32 bcrypt)
     add_test(NAME update_install COMMAND update_install_test)
+    add_executable(launcher_music_test tests/launcher_music_test.cpp)
+    target_include_directories(launcher_music_test PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_link_libraries(launcher_music_test PRIVATE atrac9 SDL3::SDL3-static)
+    add_test(NAME launcher_music COMMAND launcher_music_test)
 endif()
 
 # The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
@@ -262,7 +266,7 @@ target_compile_definitions(abyssport PRIVATE ABYSS_VERSION="${PROJECT_VERSION}" 
 target_link_options(abyssport PRIVATE -s)
 # settings.c is the runtime's, written for POSIX: the Windows layer in front of it here too.
 set_property(SOURCE src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c APPEND PROPERTY COMPILE_OPTIONS ${ABYSS_COMPAT})
-target_link_libraries(abyssport PRIVATE imgui SDL3::SDL3-static pthread winhttp wintrust crypt32 bcrypt ole32 shell32 uuid)
+target_link_libraries(abyssport PRIVATE imgui atrac9 SDL3::SDL3-static pthread winhttp wintrust crypt32 bcrypt ole32 shell32 uuid)
 # Barlow Semi Condensed (SIL Open Font License, third_party/fonts): the launcher's letters, beside the program.
 add_custom_command(TARGET abyssport POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/third_party/fonts" "$<TARGET_FILE_DIR:abyssport>/fonts"

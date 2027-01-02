@@ -45,6 +45,9 @@
   downloaded or started before you press. The zip still opens the release's page, and RecompLauncher updates by itself.
   Tried with the 0.1.3 installer taken from a folder, not with a download from GitHub: the first one will be the
   version after this.
+- **Music in the launcher**: the theme of the game's own menu, read from your copy, as none of it is in the package; so it
+  starts once the game is ready. It stops before the game starts and while the window is minimised. Launcher music, in
+  Settings, Audio, sets how loud it is, and 0 turns it off.
 
 ### Changed
 
