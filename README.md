@@ -6,7 +6,7 @@
 
 **Uncharted: Golden Abyss (PS Vita) as a native Windows program.**
 
-<a href="https://recomplauncher.com"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></a>
+<a href="https://recomplauncher.com/game/abyssport"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 <a href="https://ko-fi.com/sicksartori"><img alt="Support me on Ko-fi" src="https://ko-fi.com/img/githubbutton_sm.svg" height="36"></a>
 
@@ -29,20 +29,20 @@
 The game's ARM code is recompiled ahead of time into a Windows program, with a runtime that stands in for the Vita's
 system and hardware. It is not an emulator: once prepared, the game is a program of your PC.
 
-Nothing of the game ships. You need your own copy of the game version 1.00, the US release PCSA00029 or the
-European one PCSF00012, and the Vita firmware update file (PUP).
+Nothing of the game ships. You need your own copy of the game version 1.00, the US release PCSA00029 or one of
+the European ones, PCSF00001 and PCSF00012, and the Vita firmware update file (PUP).
 
-**Status: early.** The game starts, a new campaign begins and the prologue plays; nothing has been played through
-yet. See [Known issues](#known-issues).
+**Status: early.** Players report getting far into the story, one having completed it; here only parts of it have been
+tried. See [Known issues](#known-issues).
 
 ## How to play
 
 1. Run the installer, `abyssport-<version>-windows-x64-setup.exe` (it installs for your user only, without
    administrator rights), or unzip `abyssport-<version>-windows-x64.zip` anywhere. Either way you need about 9 GB
    free.
-2. Open `abyssport.exe`. The first time it asks for your copy of the game (the `PCSA00029` or `PCSF00012` folder
-   copied off the console, with its licence `sce_sys/package/work.bin`) and the firmware file `PSVUPDAT.PUP`
-   (system update 3.74).
+2. Open `abyssport.exe`. The first time it asks for your copy of the game (the `PCSA00029`, `PCSF00001` or
+   `PCSF00012` folder copied off the console, with its licence `sce_sys/package/work.bin`) and the firmware file
+   `PSVUPDAT.PUP` (system update 3.74).
 3. Press **Prepare**. Once only, about 15 minutes: the game is decrypted, its code recompiled to C and compiled on
    your PC with the compiler that comes with the release. Nothing is installed in the system and nothing is
    downloaded.
@@ -57,7 +57,8 @@ supported). Automatic follows Windows' language.
 
 Your saves (`saves`) and the logs (`logs`) are in **`Documents\abyssport`**; the launcher's About page opens both.
 Updates and uninstalling never touch them. To keep them next to `abyssport.exe` instead (a USB stick, say), create an
-empty file named `portable.txt` there before you play. Up to 0.1.2 the saves were inside the game's folder
+empty file named `portable.txt` there before you play. The launcher's Settings, Game makes backups of the saves
+(`saves_backup`, next to them) and puts one back. Up to 0.1.2 the saves were inside the game's folder
 (`game\library\decrypted\PCSA00029\recomp\fs\savedata0`): the first start of 0.1.3 copies them to
 `Documents\abyssport\saves`, checks the copy and leaves the old ones where they were.
 
@@ -66,9 +67,11 @@ Next to `abyssport.exe` are only `README.txt`, `docs` (this guide, the changelog
 
 ### Updating
 
-The game already made and your saves are kept; the launcher only compiles the game again, a few minutes.
+The game already made and your saves are kept. The launcher then brings the game to the new version by itself,
+without your copy: seconds, or a few minutes when a version changes how the game's code is compiled.
 
-- **Installer**: run the new one over the old version. It removes the old version's files this one no longer uses.
+- **Installer**: from 0.1.4 on, press **Update** in the launcher's notice: it downloads the new installer, checks it
+  and, when you press Install, starts it. Or run the new one over the old version yourself. It removes the old version's files this one no longer uses.
 - **Zip**: its top folder is named after the version (`abyssport-0.1.3`). Copy what is inside it into your old folder,
   the one with `game` in it, replacing the files; a new folder on its own has no game and would make it again
   (15 minutes). The folders up to 0.1.2 kept beside
@@ -101,21 +104,22 @@ higher internal resolution (the port goes up to six times the Vita's).
 - **Keyboard and mouse**: mouse look, every key and the mouse's five buttons on any action, and the game's button
   prompts showing your own keys.
 - **Controllers**: Xbox, PlayStation, Switch and most others, with each one's button symbols; the gyroscope of a
-  DualShock 4, DualSense or Switch Pro tilts like the console.
+  DualShock 4, DualSense or Switch Pro tilts like the console, and the camera can answer the stick more quickly.
 - **The Vita's touch screen, rear pad, tilt and camera on a PC**: the launcher's "How to play" shows each one as a
   small moving scene, for keyboard and mouse, a DualSense or an Xbox controller.
 - **A launcher and an in-game menu** (F1) with the same pages, in English, Italian, Portuguese (Brazil) and Spanish.
 - **The game's menus with a controller or the arrows**: the console's menus are touch only; here the D-pad or the
   arrow keys move through them and Cross / A or Space presses.
 - **Saved games** are written and read back, in the game's own format.
+- **Trophies**: started from RecompLauncher, the game's 55 trophies are its Recomp Achievements (from 0.1.4).
 
 ## Requirements
 
 - Windows 10 version 1903 or later, 64-bit.
-- A graphics card with Direct3D 12 or Vulkan.
+- A graphics card with Vulkan, and its driver up to date.
 - About 9 GB of free disk space.
-- Your own copy of Uncharted: Golden Abyss version **1.00**, the US release **PCSA00029** or the European one
-  **PCSF00012**: its folder copied off your console, with its licence `sce_sys/package/work.bin`.
+- Your own copy of Uncharted: Golden Abyss version **1.00**, the US release **PCSA00029** or a European one,
+  **PCSF00001** or **PCSF00012**: its folder copied off your console, with its licence `sce_sys/package/work.bin`.
 - The PS Vita system update file `PSVUPDAT.PUP`, version 3.74, from
   [Sony's page for the PS Vita system software](https://www.playstation.com/en-us/support/hardware/psvita/system-software/)
   (the launcher's "Get it from Sony" opens it).
@@ -141,10 +145,10 @@ Every key and mouse button can be changed on the launcher's Controls page or in 
 
 ## Settings
 
-The launcher and the in-game menu (F1) have the same pages: Picture (aspect ratio, window, internal resolution,
-frames per second), Effects (texture filtering, FSR, ambient occlusion, shadows), Game (field of view, view distance,
-language) and Audio. The internal resolution, full screen and the performance display apply at once; the others at
-the next start, which "Back to the launcher" makes one click away.
+The launcher and the in-game menu (F1) have the same pages: Picture (aspect ratio, window, internal and world
+resolution, frames per second), Effects (texture filtering, FSR, ambient occlusion, shadows), Game (field of view, view
+distance, language) and Audio. The two resolutions, full screen and the performance display apply at once; the others
+at the next start, which "Back to the launcher" makes one click away.
 
 | Key | What it does |
 |---|---|
@@ -156,22 +160,24 @@ the next start, which "Back to the launcher" makes one click away.
 
 ## Known issues
 
-- **Only the prologue has been played.** A new campaign starts and its first chapter plays; nothing past it has been
-  tried, so a later chapter may crash, stop or draw wrong. Reports with `abyss.log` are welcome.
-- **Version 1.00 of the game only**: the US release, PCSA00029, or the European one, PCSF00012. Other regions and
-  patched versions are not supported.
+- **It hasn't been played from start to end here**, only in parts. What is known of the later chapters comes from
+  players: one says it is completed, on a ROG Ally X, with a few slowdowns; others write from chapters 11, 15 and 17.
+  A chapter may still crash, stop or draw wrong; reports with `abyss.log` are welcome.
+- **Version 1.00 of the game only**: the US release, PCSA00029, or the European ones, PCSF00001 and PCSF00012. Other
+  regions and patched versions are not supported.
 - **60 frames per second is experimental**: the game was made for 30, and at 60 some things may move or time wrong.
 - **The raw mouse look (F8) is experimental.**
 - **The in-game menu and the key prompts on a keyboard and mouse are new** and little tested.
-- **Windows only**, 64-bit. Linux and the Steam Deck have not been tried.
+- **Windows only**, 64-bit. Players run it on the Steam Deck with Proton (one reports 60 frames per second at 1x, 20 to
+  35 at 2x); it has not been tried here, on the Deck or on Linux.
 - **The first start takes about 15 minutes and 9 GB**: the game's code is compiled on your PC, once.
 
 ## Troubleshooting
 
-- **Prepare stops with an error**: check that the copy is the US release PCSA00029 or the European PCSF00012, at version 1.00, that it has
-  `sce_sys/package/work.bin`, and that the firmware file is `PSVUPDAT.PUP` of system update 3.74. A second run picks
-  up the files already compiled. From 0.1.3 the launcher says at once when the folder chosen is not the game (an
-  archive still packed, or the folder that holds the game's) or has no licence.
+- **Prepare stops with an error**: check that the copy is the US release PCSA00029 or the European PCSF00001 or
+  PCSF00012, at version 1.00, that it has `sce_sys/package/work.bin`, and that the firmware file is `PSVUPDAT.PUP` of
+  system update 3.74. A second run picks up the files already compiled. From 0.1.3 the launcher says at once when the
+  folder chosen is not the game (an archive still packed, or the folder that holds the game's) or has no licence.
 - **The game closes at once after its folder was moved**: from 0.1.3 the launcher finds the game's files again by
   itself; with 0.1.2, choose your copy and firmware again and press Prepare.
 - **The game crashes or stops**: what it prints goes to `abyss.log`, in `Documents\abyssport\logs` (with 0.1.2 and
@@ -179,9 +185,10 @@ the next start, which "Back to the launcher" makes one click away.
   About page opens the folder (Logs, Open the folder). Attach the log to a bug report, and press F5 just before the
   problem if you can: it writes a marker in the log. After a crash the launcher makes `abyss-crash-report.zip` (the
   log and a dump of the crash) and offers **Report the crash**: it opens a new GitHub issue with the crash filled in,
-  and the folder with the zip to attach. Nothing is sent by itself. The dump leaves out the paths of the files it
-  lists, but the log may hold your Windows user name in a path: look before you attach it.
-- **The game is not smooth**: choose the Original style, a lower internal resolution, or 30 frames per second.
+  and the folder with the zip to attach. Nothing is sent by itself. From 0.1.4 your Windows user name is
+  stars in the log. The dump keeps pieces of the game's memory, and usually the name with them: attach it only if you don't mind.
+- **The game is not smooth**: choose the Original style, a lower internal resolution, the reduced world resolution, or 30
+  frames per second.
   From 0.1.3 the game presents with vsync; if it runs worse than with 0.1.2, start it with the environment variable
   `RECOMP_PRESENT_MODE=mailbox` (0.1.2's way) and say so in a report.
 
@@ -238,7 +245,8 @@ authors published them.
 abyssport collects no personal data and has no telemetry, and nothing is downloaded while it prepares or runs the
 game. The only connection it makes on its own is the update check: when the launcher opens, it asks `api.github.com`
 for this project's latest release and tells you if there is a newer one. Settings, Game, Updates turns it off; started
-from RecompLauncher, it is always off.
+from RecompLauncher, it is always off. Only if you then press Update, it downloads that release's installer and its
+`SHA256SUMS` from GitHub.
 
 ## Supporting the project
 

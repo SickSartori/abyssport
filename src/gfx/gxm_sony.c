@@ -22,6 +22,7 @@
 #include "hle.h"
 #include "gfx.h"
 #include "gfx_coverage.h"
+#include "settings.h"
 
 /* RECOMP_LOG_CLIP: each scene's valid region, every sceGxmSetRegionClip and the context clip at a scene's first draw */
 static int clip_log(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_LOG_CLIP") != 0; return v; }
@@ -810,10 +811,39 @@ static void o_transfer_fill(Cpu *c) {
 	transfer_end("fill", t0, width, height, 0, base, dst_fmt);
 }
 
+/* The finished frames that may wait for the display: the game asks for two (displayQueueMaxPendingCount), and at 30 fps one
+ * waits here. A PC has a frame ready in 7 of its 33 ms, so the queue is always full and every picture sat in it for 90 ms:
+ * 131 ms from the stick to the turned view, 97 with one (2026-12-28). At 60 fps both stay, since they hide a frame that runs
+ * late, unless the player asks for one ("quick_60"). With a window only: a recorded input is keyed to presented frames.
+ * RECOMP_DISPLAY_QUEUE=n wins. */
+#define GXM_DISPLAY_QUEUE 0x8902439cu   /* libgxm's pointer to its queue: frames shown +0, frames added +4, the most that may wait +8 */
+static int queue_game, queue_cut;
+int gxm_queue_cut(void) { return queue_cut; }   /* how many frames sooner a picture comes for it (window.c's A/V sync) */
+static void o_initialize(Cpu *c) {
+	extern uint32_t module_export_addr(const char *name);
+	/* firmware 3.74's libgxm only (its AddEntry is where it was read): another's keeps its queue somewhere else, so it stays the game's */
+	if (module_export_addr("sceGxmDisplayQueueAddEntry") == 0x8900b578u) queue_game = (int)RD32(A0 + 4);
+}
+static void queue_length(void) {   /* on the thread that adds the frames, the only one to read +8 */
+	extern int window_active(void), display_frame_rate_60(void);
+	static int env = -1; if (env < 0) { const char *e = getenv("RECOMP_DISPLAY_QUEUE"); env = e ? atoi(e) : 0; }
+	const int have = queue_game - queue_cut;
+	int n = env > 0 ? env : window_active() && (!display_frame_rate_60() || settings_int("quick_60", 0)) ? 1 : queue_game;
+	if (n > queue_game) n = queue_game;
+	if (n == have) return;
+	const uint32_t q = RD32(GXM_DISPLAY_QUEUE);
+	if (!q || (int)RD32(q + 8) != have) return;
+	/* AddEntry waits while exactly +8 frames wait: with more than that already there it would add over one of them */
+	for (int i = 0; i < 100 && (int)(RD32(q + 4) - RD32(q)) > n; i++) plat_sleep_ns(1000000);
+	if ((int)(RD32(q + 4) - RD32(q)) > n) return;   /* (the next frame tries again) */
+	WR32(q + 8, (uint32_t)n); queue_cut = queue_game - n;
+	fprintf(stderr, "display queue: %d frame%s waiting, the game's own is %d\n", n, n == 1 ? "" : "s", queue_game);
+}
 /* sceGxmDisplayQueueAddEntry: the game's frame is done, on the thread that drew it (the flip itself lands later, on the
  * display queue's thread: gfx_present) -- the motion vectors' frame boundary (gfx_gpu.c mv_frame_end) */
-static void o_display_queue(Cpu *c) { (void)c; gfx_frame_queued(); }
+static void o_display_queue(Cpu *c) { (void)c; gfx_frame_queued(); queue_length(); }
 static const HleEntry observers[] = {
+	{"sceGxmInitialize", o_initialize},
 	{"sceGxmFinish", o_finish}, {"sceGxmShaderPatcherRegisterProgram", o_register_program},
 	{"sceGxmDraw", o_draw}, {"sceGxmDrawInstanced", o_draw_instanced}, {"sceGxmDrawPrecomputed", o_draw_precomputed},
 	{"sceGxmBeginScene", o_begin_scene}, {"sceGxmBeginSceneEx", o_begin_scene_ex}, {"sceGxmSetRegionClip", o_set_region_clip}, {"sceGxmEndScene", o_end_scene},

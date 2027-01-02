@@ -26,6 +26,9 @@ extern "C" {
  * as a key cap, "\n" breaks the line. Up to three stack, newest on top; the same one again runs on instead */
 void overlay_toast_titled(const char *title, const char *body, double seconds);
 void overlay_toast(const char *msg, double seconds);   /* (no title) */
+/* the same for a tip or a progress note nobody has to read: not shown with the "tips" setting at 0. What answers a key,
+ * says why something doesn't work or comes from a save stays an overlay_toast_titled */
+void overlay_tip(const char *title, const char *body, double seconds);
 /* the save-data dialog (apputil.c, savedlg.h) is waiting on the player -- a list to pick from or a yes/no
  * question -- and the overlay is drawing it: window.c then routes the keyboard to the overlay instead of the
  * game, drops the mouse capture and lets go of what was held (the game is polling the dialog, not the pad) */

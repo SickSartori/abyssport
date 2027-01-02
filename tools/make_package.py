@@ -12,6 +12,7 @@ packages tools/make_game.py needs. No game code or data goes in: the player's la
   files/fonts, files/art, files/shaders.txt   what the launcher reads (files/: everything the player needn't open)
   files/runtime/lib, runtime/include           the runtime compiled, and the two headers the game's code includes
   files/runtime/bin                      FFmpeg's DLLs, copied beside the abyss.exe the player's PC links
+  files/runtime/version                  which runtime this is: a game compiled with another is compiled again
   files/tools/                           make_game.py, build_game.py, prepare.py (RecompLauncher's setup) and what they run
   files/python/                          Python, embedded, with capstone and pycryptodome
   files/toolchain/llvm-mingw             the compiler, its x86-64 part only
@@ -164,6 +165,8 @@ def main():
     print("the runtime", flush=True)
     for d in ("lib", "include", "bin"): os.makedirs(os.path.join(files, "runtime", d))
     for l in RUNTIME_LIBS: shutil.copyfile(os.path.join(build, l), os.path.join(files, "runtime", "lib", os.path.basename(l)))
+    with open(os.path.join(build, "libabyssrt.a"), "rb") as f: runtime_id = hashlib.sha256(f.read()).hexdigest()[:12]   # (two packages of one version differ)
+    with open(os.path.join(files, "runtime", "version"), "w", newline="\n") as f: f.write(f"{version} {runtime_id}\n")
     shutil.copyfile(os.path.join(ROOT, "src", "recomp", "rt.h"), os.path.join(files, "runtime", "include", "rt.h"))
     shutil.copyfile(os.path.join(ROOT, "src", "platform", "win32_compat.h"), os.path.join(files, "runtime", "include", "win32_compat.h"))
     for dll in glob.glob(os.path.join(glob.escape(build), "_deps", "ffmpeg-src", "bin", "*.dll")):

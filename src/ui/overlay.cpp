@@ -206,6 +206,7 @@ extern "C" void overlay_toast_titled(const char *title, const char *body, double
 	q.start = 0; q.until = seconds;   /* (a duration until taken in) */
 }
 extern "C" void overlay_toast(const char *msg, double seconds) { overlay_toast_titled(nullptr, msg, seconds); }
+extern "C" void overlay_tip(const char *title, const char *body, double seconds) { if (settings_int("tips", 1)) overlay_toast_titled(title, body, seconds); }
 /* the posted toasts into the stack: one already showing (same title and text) runs on instead of stacking twice;
  * three at most, the oldest dropped; each gone when its time is up */
 static void toasts_take(double t) {
@@ -420,7 +421,7 @@ static void build_closed(void) {
 			g_toast_checked = true;
 			if (!settings_has("touch_intro_shown")) {   /* the player's first game: the touch card first (it says where the menu is too) */
 				g_intro = true; settings_set_int("menu_hint_shown", 1); settings_save(); g_paused = true; apply_pause();
-			} else if (!settings_has("menu_hint_shown")) { overlay_toast_titled(game_text(GT_T_MENU), game_text(GT_MENU_HINT), TOAST_S); settings_set_int("menu_hint_shown", 1); settings_save(); }
+			} else if (!settings_has("menu_hint_shown")) { overlay_tip(game_text(GT_T_MENU), game_text(GT_MENU_HINT), TOAST_S); settings_set_int("menu_hint_shown", 1); settings_save(); }
 		}
 		/* the OS cursor: hidden after a few seconds still over the picture, back the moment it moves */
 		const ImVec2 m = io.MousePos;
@@ -430,15 +431,15 @@ static void build_closed(void) {
 		if (g_touch_cursor && !popup_open && !io.WantCaptureMouse) ImGui::SetMouseCursor(ImGuiMouseCursor_None);   /* (the touch mark stands in for it) */
 	} else if (g_force_toast) {   /* headless (the dump): RECOMP_OVERLAY_DUMP_UI=toast */
 		g_force_toast = false;
-		overlay_toast_titled(game_text(GT_T_MENU), game_text(GT_MENU_HINT), TOAST_S);
-		char bal[160]; snprintf(bal, sizeof bal, game_text(GT_BAL_KEYS), "A", "D"); overlay_toast_titled(game_text(GT_T_BALANCE), bal, TOAST_S);
+		overlay_tip(game_text(GT_T_MENU), game_text(GT_MENU_HINT), TOAST_S);
+		char bal[160]; snprintf(bal, sizeof bal, game_text(GT_BAL_KEYS), "A", "D"); overlay_tip(game_text(GT_T_BALANCE), bal, TOAST_S);
 	}
 	if (g_has_window) {   /* the shader prep (gfx_gpu.c): the card when it asks (after the touch card), the corner line while skipped, a toast when done */
 		int done, total; double eta; const int ps = gfx_gpu_shader_prep(&done, &total, &eta);
 		if (g_layout_ask && !g_layout_card && !g_intro && !g_open) { g_layout_card = true; g_open = true; apply_pause(); }   /* (the game waits for it: before the prep card) */
 		else if (ps == 1 && !g_intro && !g_open && !g_layout_card) { g_prep_card = true; g_open = true; apply_pause(); }
 		else if (ps == 2 && total > 0) build_prep_corner(w, hgt, done, total);
-		else if (ps == 3) overlay_toast_titled(game_text(GT_T_SHADERS_READY), game_text(GT_SHADERS_READY), 4.0);
+		else if (ps == 3) overlay_tip(game_text(GT_T_SHADERS_READY), game_text(GT_SHADERS_READY), 4.0);
 	}
 	if (g_intro) build_intro();   /* (the touch card in place of the pause banner; the markers drawn over it) */
 	build_marks();
@@ -707,7 +708,7 @@ static void build_prep(void) {
 	else ps = gfx_gpu_shader_prep(&done, &total, &eta);
 	if (ps != 1) {   /* the builds are done (or the card was never meant): back to the game */
 		g_prep_card = false; g_open = false; g_paused = false; apply_pause();
-		if (ps == 3) overlay_toast_titled(game_text(GT_T_SHADERS_READY), game_text(GT_SHADERS_READY), 4.0);
+		if (ps == 3) overlay_tip(game_text(GT_T_SHADERS_READY), game_text(GT_SHADERS_READY), 4.0);
 		return;
 	}
 	const ImGuiViewport *vp = ImGui::GetMainViewport(); const float em = ImGui::GetFontSize();

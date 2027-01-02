@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(abyssport VERSION 0.1.3 LANGUAGES C CXX RC)
+project(abyssport VERSION 0.1.4 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -55,7 +55,8 @@ set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(zlib)
 
 # SDL3 (zlib licence): the window, the GPU API the renderer draws through, audio output, controllers and sensors.
-# Downloaded at configure time, pinned by version and hash, linked statically.
+# Downloaded at configure time, pinned by version and hash, linked statically; its Vulkan renderer changed for full
+# screen on a Radeon (cmake/patch_sdl.cmake).
 FetchContent_Declare(SDL3
     URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
     URL_HASH SHA256=f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f
@@ -65,6 +66,7 @@ set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(SDL3)
+include(cmake/patch_sdl.cmake)
 
 # FFmpeg (LGPL 2.1 or later, this build of it): the H.264 decoder behind the game's films. A ready-made build for
 # Windows with shared libraries, downloaded at configure time, pinned by release and hash; only libavcodec and
@@ -104,6 +106,7 @@ configure_file(res/version.h.in "${CMAKE_BINARY_DIR}/generated/abyss_version.h" 
 # The runtime is adapted from Project Nativ.
 set(ABYSS_C_SOURCES
     src/audio/ngs.c
+    src/core/achievements.c
     src/core/apputil.c
     src/core/fios.c
     src/core/hle.c
@@ -176,10 +179,12 @@ set_property(SOURCE src/media/video.c APPEND PROPERTY COMPILE_DEFINITIONS RECOMP
 target_link_libraries(abyssrt PUBLIC atrac9 imgui zlibstatic SDL3::SDL3-static
     "${ffmpeg_SOURCE_DIR}/lib/libavcodec.dll.a" "${ffmpeg_SOURCE_DIR}/lib/libavutil.dll.a"
     pthread winmm ws2_32 bcrypt)
+enable_testing()
 if(ABYSS_GAME_SOURCES)
 # The program: the game's code linked to the runtime, as tools/build_game.py links it on the player's PC.
 add_executable(abyss)
 target_link_libraries(abyss PRIVATE abyssgame "$<LINK_LIBRARY:WHOLE_ARCHIVE,abyssrt>")
+target_link_options(abyss PRIVATE -Wl,--wrap=recomp_lookup)   # (a table in front of it: src/core/main.c)
 file(GLOB ABYSS_FFMPEG_DLLS "${ffmpeg_SOURCE_DIR}/bin/avcodec-*.dll" "${ffmpeg_SOURCE_DIR}/bin/avutil-*.dll"
                             "${ffmpeg_SOURCE_DIR}/bin/swresample-*.dll")
 add_custom_command(TARGET abyss POST_BUILD
@@ -188,7 +193,6 @@ add_custom_command(TARGET abyss POST_BUILD
 
 # The check: the game starts and draws its first frames -- headless, on the software renderer, which is the reference
 # (81009ffc: module_start of 1.00). The game loads its front end first.
-enable_testing()
 add_test(NAME abyss_first_frames COMMAND abyss game.img 81009ffc 100000000000 WORKING_DIRECTORY "${ABYSS_RECOMP_DIR}")
 set_tests_properties(abyss_first_frames PROPERTIES
     ENVIRONMENT "RECOMP_MODULES=libc.img,libgxm_es4.img,libgpu_es4.img,libfios2.img,libscemp4.img;RECOMP_GFX=soft;RECOMP_SHADERS=interp;RECOMP_NO_MSPACE=1;RECOMP_SRGB=1;RECOMP_TITLE=PCSA00029;RECOMP_HEADLESS=1;RECOMP_FS=fs;RECOMP_LOG=0;RECOMP_SHOT=3;RECOMP_SHOT_LAST=3"
@@ -196,11 +200,64 @@ set_tests_properties(abyss_first_frames PROPERTIES
     TIMEOUT 300)
 endif()
 
+# Which drivers get their vertices packed on the CPU.
+add_executable(vfetch_test tests/vfetch_test.c)
+target_include_directories(vfetch_test PRIVATE src/gfx)
+add_test(NAME vfetch COMMAND vfetch_test)
+
+# The textures the graphics card can't read as they are, decoded on the CPU: the fast whole-level decode against the
+# texel-by-texel one.
+add_executable(pvrtc_test tests/pvrtc_test.c src/gfx/usse.c src/platform/win32_compat.c src/platform/platform_win32.c)
+target_include_directories(pvrtc_test PRIVATE src/gfx src/recomp src/core src/platform "${CMAKE_SOURCE_DIR}")
+target_compile_options(pvrtc_test PRIVATE -w ${ABYSS_COMPAT})
+target_link_libraries(pvrtc_test PRIVATE pthread winmm ws2_32 bcrypt)
+add_test(NAME pvrtc COMMAND pvrtc_test)
+
+# The game's trophies on their way to RecompLauncher.
+add_executable(achievements_test tests/achievements_test.c src/core/achievements.c)
+target_include_directories(achievements_test PRIVATE src/core "${CMAKE_BINARY_DIR}/generated")
+target_compile_options(achievements_test PRIVATE -w)
+target_link_libraries(achievements_test PRIVATE pthread)
+add_test(NAME achievements COMMAND achievements_test)
+
+# The settings files, with another program holding one.
+add_executable(settings_test tests/settings_test.c src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
+target_include_directories(settings_test PRIVATE src/core src/platform)
+target_compile_options(settings_test PRIVATE -w ${ABYSS_COMPAT})
+target_link_libraries(settings_test PRIVATE pthread winmm ws2_32 bcrypt)
+add_test(NAME settings COMMAND settings_test)
+
+# The user's name out of the logs, which players put on GitHub.
+add_executable(user_names_test tests/user_names_test.cpp)
+target_include_directories(user_names_test PRIVATE src/core src/launcher)
+add_test(NAME user_names COMMAND user_names_test)
+# the launcher's copies of the saves, and the checks on a downloaded installer
+add_executable(saves_backup_test tests/saves_backup_test.cpp)
+target_include_directories(saves_backup_test PRIVATE src/launcher)
+add_test(NAME saves_backup COMMAND saves_backup_test)
+if(WIN32)
+    add_executable(update_install_test tests/update_install_test.cpp src/launcher/update_install.cpp)
+    target_include_directories(update_install_test PRIVATE src/launcher)
+    target_link_libraries(update_install_test PRIVATE winhttp wintrust crypt32 bcrypt)
+    add_test(NAME update_install COMMAND update_install_test)
+    add_executable(launcher_music_test tests/launcher_music_test.cpp)
+    target_include_directories(launcher_music_test PRIVATE "${CMAKE_SOURCE_DIR}")
+    target_link_libraries(launcher_music_test PRIVATE atrac9 SDL3::SDL3-static)
+    add_test(NAME launcher_music COMMAND launcher_music_test)
+endif()
+
+# The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME build_game COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tests/build_game_test.py" "${CMAKE_SOURCE_DIR}/toolchain/llvm-mingw")
+endif()
+
 # The launcher: the first screen (the game ready or not, settings, controls, how the console's touch and tilt are
 # played on a PC); Play starts abyss. In the look of mc3port's and sm2port's launchers, on SDL3. A window program:
 # no console behind it.
-add_executable(abyssport WIN32 src/launcher/launcher.cpp res/utf8.rc src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
-target_include_directories(abyssport PRIVATE src/core src/platform "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/generated")
+add_executable(abyssport WIN32 src/launcher/launcher.cpp src/launcher/update_install.cpp res/utf8.rc src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
+target_include_directories(abyssport PRIVATE src/core src/platform "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/generated"
+    "${sdl3_SOURCE_DIR}/src/video/khronos")   # (Vulkan's headers)
 target_compile_options(abyssport PRIVATE -w)
 # (ABYSS_RC_LAUNCHER: res/utf8.rc's version information names the launcher, not the game)
 target_compile_definitions(abyssport PRIVATE ABYSS_VERSION="${PROJECT_VERSION}" ABYSS_RC_LAUNCHER)
@@ -209,7 +266,7 @@ target_compile_definitions(abyssport PRIVATE ABYSS_VERSION="${PROJECT_VERSION}" 
 target_link_options(abyssport PRIVATE -s)
 # settings.c is the runtime's, written for POSIX: the Windows layer in front of it here too.
 set_property(SOURCE src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c APPEND PROPERTY COMPILE_OPTIONS ${ABYSS_COMPAT})
-target_link_libraries(abyssport PRIVATE imgui SDL3::SDL3-static pthread winhttp ole32 shell32 uuid)
+target_link_libraries(abyssport PRIVATE imgui atrac9 SDL3::SDL3-static pthread winhttp wintrust crypt32 bcrypt ole32 shell32 uuid)
 # Barlow Semi Condensed (SIL Open Font License, third_party/fonts): the launcher's letters, beside the program.
 add_custom_command(TARGET abyssport POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/third_party/fonts" "$<TARGET_FILE_DIR:abyssport>/fonts"

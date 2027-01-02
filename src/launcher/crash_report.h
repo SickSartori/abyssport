@@ -14,6 +14,8 @@
 #include <iterator>
 #include <string>
 
+#include "user_names.h"
+
 namespace crash_report {
 
 constexpr uint32_t crc32(const char* data, size_t size) {
@@ -31,6 +33,26 @@ inline bool read_file(const std::filesystem::path& path, std::string& out) {
     if (!file) return false;
     out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     return !file.bad();
+}
+
+// The user's name in a log as the game left it. In place, over the same bytes, so nothing of the log can be lost; the
+// file keeps its date, which tells make() below whose crash a dump is.
+inline void hide_user_names_in(const std::filesystem::path& path) {
+    try {
+        std::error_code error;
+        const auto time = std::filesystem::last_write_time(path, error);
+        std::string log;
+        if (error || !read_file(path, log)) return;
+        const std::string before = log;
+        hide_user_names(log.data(), log.size());
+        if (log == before) return;
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        if (!file) return;
+        file.write(log.data(), static_cast<std::streamsize>(log.size()));
+        file.close();
+        std::filesystem::last_write_time(path, time, error);
+    } catch (const std::exception&) {  // out of memory: the log stays as it is
+    }
 }
 
 inline void put(std::string& out, uint32_t value, int bytes) {
@@ -74,13 +96,13 @@ inline std::string zip_of(const std::string* const* contents, const char* const*
     return zip;
 }
 
-// The crash in a few lines, for the issue: main.c's "== crash: ..." and the first return addresses under it.
+// The crash in a few lines, for the issue: main.c's "== crash: ..." and the first addresses under it, where it happened on top.
 inline std::string summary_of(const std::string& log) {
     const size_t start = log.find("== crash: ");
     if (start == std::string::npos) return {};
     std::string summary;
     size_t line = start;
-    for (int kept = 0; line < log.size() && kept < 6; ++kept) {
+    for (int kept = 0; line < log.size() && kept < 12; ++kept) {
         size_t end = log.find('\n', line);
         if (end == std::string::npos) end = log.size();
         std::string text = log.substr(line, end - line);

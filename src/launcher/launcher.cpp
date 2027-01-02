@@ -10,7 +10,7 @@
 // quits; ABYSS_LAUNCHER_PAGE=0..3 and ABYSS_LAUNCHER_TAB=n choose what it shows. ABYSS_LAUNCHER_AUTOPLAY=<seconds>
 // presses Play by itself and quits when the game ends. ABYSS_LAUNCHER_PREPARE=<copy>|<PUP> (a release) chooses the
 // two, presses Prepare, and quits when it ends: exit code 0 when the game is then ready. ABYSS_LAUNCHER_LANGUAGE=
-// en|it|pt|es speaks that language. ABYSS_LAUNCHER_PLAY=1 (RecompLauncher) presses Play once the game is ready.
+// en|it|pt|es speaks that language. ABYSS_LAUNCHER_ASK=1..4 puts a question in the picture (Launcher::Ask). ABYSS_LAUNCHER_PLAY=1 (RecompLauncher) presses Play once the game is ready.
 //
 // The same pages are the game's menu (F1): built into the runtime with ABYSS_LAUNCHER_IN_GAME, drawn by
 // src/ui/overlay.cpp over the paused game (launcher_game.h), as mc3port's launcher is its in-game menu.
@@ -21,13 +21,17 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -58,9 +62,14 @@
 #endif
 #include "crash_report.h"
 #include "game_texts.h"
+#include "saves_backup.h"
 #include "update_check.h"
 #ifndef ABYSS_LAUNCHER_IN_GAME
-#include <winhttp.h>
+#include "launcher_music.h"
+#include "update_install.h"
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan_core.h>   // (SDL's copy: game_card)
+#include <SDL3/SDL_vulkan.h>
 #endif
 
 extern "C" {
@@ -87,17 +96,20 @@ struct Texts {
     const char *aspect, *aspect_detail, *aspect_names[4];
     const char *window_mode, *window_detail, *window_names[2];
     const char *resolution, *resolution_detail;
+    const char *world, *world_detail, *world_names[2];
     const char *frame_rate, *frame_rate_detail;
+    const char *quick_60, *quick_60_detail, *quick_60_names[2];
     const char *anisotropy;
     const char *fsr, *fsr_detail, *post_aa, *post_aa_detail, *sharpen, *ssao, *ssao_detail, *shadows, *shadow_names[3];
     const char *fov, *fov_detail, *view_distance, *view_distance_detail, *language, *language_names[5], *game_language, *game_language_detail;
     const char *debug_menu, *debug_menu_detail, *debug_menu_remake;  // the game's own debug menu (game/hooks.c uc_debug_menu)
     const char *skip_intro, *skip_intro_detail;  // the intro skipped (game/hooks.c uc_skip_intro); debug_menu_remake when the game lacks it
+    const char *tips, *tips_detail;  // the port's own badges at the top right (ui/overlay.h overlay_tip)
     const char *volume, *no, *yes;
     const char *controls_lead, *tab_keys, *tab_mouse, *tab_how;
     const char *press_key, *default_keys, *none;
     const char *input_mode, *input_mode_detail, *input_names[3];
-    const char *mouse_sens, *mouse_invert, *shoulders, *shoulders_detail, *shoulder_names[2], *gyro, *gyro_detail, *touch_speed, *touch_speed_detail;
+    const char *mouse_sens, *mouse_invert, *shoulders, *shoulders_detail, *shoulder_names[2], *gyro, *gyro_detail, *quick_camera, *quick_camera_detail, *quick_camera_names[2], *touch_speed, *touch_speed_detail;
     const char *mouse_lead, *mouse_buttons[5];
     const char *how_lead, *how_devices[3];
     // "How to play": the scenes' names, and what each says for keyboard and mouse, a DualSense, an Xbox controller.
@@ -109,7 +121,7 @@ struct Texts {
     const char *move_hint, *select, *back, *pages_hint, *tabs_hint;
     const char *starting;
     // the first run: the game made from the player's copy (tools/make_game.py, tools/build_game.py)
-    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *copy_not_game, *copy_no_licence, *duration, *compile_only;
+    const char *copy, *copy_none, *pup, *pup_none, *choose, *prepare, *cancel, *failed, *space, *copy_not_game, *copy_no_licence, *duration, *compile_only, *compile_title, *minutes_left, *minute_left;
     const char *steps[7];
     const char *enter;  // the key's name in the hints
     const char *support, *support_sub, *report;
@@ -119,11 +131,13 @@ struct Texts {
     // the first run: where the firmware file comes from (Sony's page for the Vita's system software)
     const char *pup_where, *pup_get;
     const char *change_copy;   // Play: another copy of the game (US or European), made again
+    const char *play_outdated; // Play, after an update whose compiling failed or was cancelled: the program the old version made
     // the update check (mc3port's): About's row, the notice over Play, the setting
     const char *checking, *up_to_date, *update_found, *update_sub, *update_open, *update_title, *update_lead, *update_page,
         *update_portable_note, *update_later, *check_updates, *check_updates_detail;
     // the logs (About's row) and, after a crash, its report (crash_report.h): a row on About, the bar's link
     const char *logs, *open_logs, *crash_heading, *crash_sub, *crash_button, *crash_link;
+    const char *no_vulkan;  // start(): the message instead of the launcher (one %s: the card)
 };
 
 const Texts kItalian = {
@@ -140,7 +154,9 @@ const Texts kItalian = {
     "Formato", "Più largo: il gioco mostra più scena ai lati", {"16:9", "21:9", "32:9", "Finestra"},
     "Modalità finestra", "F11 durante il gioco", {"Finestra", "Schermo intero"},
     "Risoluzione interna", "Bordi più lisci, più lavoro per la scheda video",
+    "Risoluzione del mondo", "Ridotta: più leggera, un po' meno nitida (da 2x)", {"Ridotta", "Piena"},
     "Fotogrammi al secondo", "30 come sulla console; 60 è sperimentale",
+    "Risposta a 60 fps", "Pronta: comandi prima, più scatti se il PC è al limite", {"Fluida", "Pronta"},
     "Filtro delle texture",
     "FSR 3.1", "Anti-aliasing e ricostruzione di AMD", "Bordi morbidi", "Anti-aliasing sull'immagine finita", "Nitidezza",
     "Occlusione ambientale", "Ombre morbide negli angoli e nei contatti", "Ombre", {"Originali", "Morbide", "Più morbide"},
@@ -149,6 +165,7 @@ const Texts kItalian = {
     "Lingua del gioco", "Testi e voci: Automatica segue Windows",
     "Menu di debug", "Il menu degli sviluppatori: tutti i capitoli, trucchi. Dalla prossima partita", "Serve rifare il gioco: Cambia copia, scegli la tua copia, Prepara",
     "Salta l'introduzione", "All'avvio, dritto alla schermata del titolo. Dalla prossima partita",
+    "Suggerimenti a schermo", "I riquadri in alto a destra: comandi e shader",
     "Volume", "No", "Sì",
     "I controller funzionano così come sono. Qui scegli tasti e mouse, e vedi come si gioca senza touch.",
     "Tastiera", "Mouse e controller", "Come si gioca",
@@ -156,6 +173,7 @@ const Texts kItalian = {
     "Comandi", "Automatico segue l'ultimo dispositivo usato", {"Automatico", "Controller", "Tastiera e mouse"},
     "Sensibilità del mouse", "Mouse invertito", "Tasti L e R", "Sui grilletti o sui dorsali del controller",
     {"Grilletti", "Dorsali"}, "Giroscopio del controller", "DualShock 4, DualSense e Switch Pro: inclinano come la console",
+    "Visuale col controller", "Pronta: gira già a metà levetta, senza partenza lenta", {"Originale", "Pronta"},
     "Velocità del cursore touch", "Il cursore che LB e RB portano sugli schermi touch, mosso con le levette",
     "Con il mouse catturato i suoi pulsanti sono azioni. Clic per cambiare, clic destro per tornare indietro.",
     {"Pulsante sinistro", "Pulsante destro", "Pulsante centrale", "Laterale 1", "Laterale 2"},
@@ -199,14 +217,15 @@ const Texts kItalian = {
     "Gioco", "pronto", "da preparare", "Controller", "collegato", "non collegato", "Versione",
     "Muovi", "Seleziona", "Indietro", "Pagine", "Schede",
     "Avvio del gioco...",
-    "La tua copia del gioco", "La cartella PCSA00029 (USA) o PCSF00012 (Europa) copiata dalla console, con sce_sys/package/work.bin",
+    "La tua copia del gioco", "La cartella PCSA00029 (USA), PCSF00001 o PCSF00012 (Europa)",
     "Il file del firmware", "PSVUPDAT.PUP, aggiornamento 3.74 di PS Vita",
     "Scegli", "PREPARA", "Annulla", "Preparazione non riuscita",
     "Servono almeno %d GB liberi in %s",
-    "Questa cartella non è il gioco: non contiene eboot.bin e sce_sys. Scegli la cartella PCSA00029 o PCSF00012 stessa, estratta (non un file .zip, .7z, .pkg o .vpk, né la cartella che la contiene).",
+    "Questa cartella non è il gioco: non contiene eboot.bin e sce_sys. Scegli la cartella PCSA00029, PCSF00001 o PCSF00012 stessa, estratta (non un file .zip, .7z, .pkg o .vpk, né la cartella che la contiene).",
     "A questa copia manca la licenza, sce_sys/package/work.bin: senza non si può decifrare. Serve la cartella come NoNpDrm la copia dalla console.",
     "Una volta sola: circa 15 minuti. Il gioco viene decrittato, ricompilato e compilato su questo PC.",
-    "Il gioco è pronto ma va compilato per questa versione del port: circa 6 minuti.",
+    "Il gioco si prepara per questa versione del port, una volta sola.",
+    "QUASI PRONTO", "circa %d minuti", "meno di un minuto",
     {"Decrittazione del firmware", "Decrittazione del gioco", "Controllo della versione 1.00", "Analisi del codice",
      "Codice ARM in C", "Compilazione", "Collegamento"},
     "Invio",
@@ -216,12 +235,13 @@ const Texts kItalian = {
     "Schema dei comandi", "Come si fanno le azioni del touch: come sulla console portatile, o lo schema della PS TV, solo tasti. Dal prossimo avvio",
     {"Chiedi", "Standard", "PS TV"},
     "Il file si scarica dal sito di Sony: l'aggiornamento del sistema PS Vita 3.74.", "Scarica da Sony",
-    "Cambia copia",
+    "Cambia copia", "Gioca con la versione di prima",
     "Cerco una versione nuova...", "Questa è l'ultima versione", "È uscito abyssport %s", "Sulla pagina della release, con le novità", "Apri",
     "NUOVA VERSIONE", "È uscito abyssport %s. Le novità:", "APRI LA PAGINA", "Questa copia è portatile: scarica la nuova versione dalla pagina della release.",
     "Più tardi", "Aggiornamenti", "Cerca un nuovo abyssport su GitHub quando si apre il launcher",
     "Log", "Apri la cartella", "Il gioco si è chiuso per un errore", "abyss-crash-report.zip è pronto da allegare a una segnalazione",
     "Segnala", "Segnala il crash",
+    "abyssport ha bisogno di una scheda grafica con Vulkan, e qui Windows non ne offre una utilizzabile.\nScheda trovata: %s\n\nInstalla l'ultimo driver dal sito di NVIDIA, AMD o Intel e riprova.",
 };
 
 const Texts kEnglish = {
@@ -238,7 +258,9 @@ const Texts kEnglish = {
     "Aspect ratio", "Wider: the game shows more of the scene at the sides", {"16:9", "21:9", "32:9", "Window"},
     "Window mode", "F11 during the game", {"Window", "Full screen"},
     "Internal resolution", "Smoother edges, more work for the graphics card",
+    "World resolution", "Reduced: lighter, slightly softer (from 2x)", {"Reduced", "Full"},
     "Frames per second", "30 as on the console; 60 is experimental",
+    "Response at 60 fps", "Quick: controls sooner, more stutter on a busy PC", {"Smooth", "Quick"},
     "Texture filtering",
     "FSR 3.1", "AMD's anti-aliasing and reconstruction", "Soft edges", "Anti-aliasing on the finished picture", "Sharpness",
     "Ambient occlusion", "Soft shadows in corners and contacts", "Shadows", {"Original", "Soft", "Softer"},
@@ -247,6 +269,7 @@ const Texts kEnglish = {
     "Game language", "Text and voices: Automatic follows Windows",
     "Debug menu", "The developers' menu: every chapter, cheats. From the next start", "The game must be made again: Change copy, choose your copy, Prepare",
     "Skip the intro", "Straight to the title screen at start. From the next start",
+    "On-screen tips", "The cards at the top right: controls and shaders",
     "Volume", "No", "Yes",
     "Controllers work as they are. Here you choose keys and mouse, and see how to play without touch.",
     "Keyboard", "Mouse and controller", "How to play",
@@ -254,6 +277,7 @@ const Texts kEnglish = {
     "Controls", "Automatic follows the device used last", {"Automatic", "Controller", "Keyboard and mouse"},
     "Mouse sensitivity", "Inverted mouse", "L and R buttons", "On the controller's triggers or bumpers",
     {"Triggers", "Bumpers"}, "Controller gyroscope", "DualShock 4, DualSense and Switch Pro: they tilt like the console",
+    "Controller camera", "Quick: turns from half stick, with no slow start", {"Original", "Quick"},
     "Touch cursor speed", "The cursor LB and RB bring onto the touch screens, moved with the sticks",
     "With the mouse captured its buttons are actions. Click to change, right click to go back.",
     {"Left button", "Right button", "Middle button", "Side button 1", "Side button 2"},
@@ -297,14 +321,15 @@ const Texts kEnglish = {
     "Game", "ready", "to be made", "Controller", "connected", "not connected", "Version",
     "Move", "Select", "Back", "Pages", "Tabs",
     "Starting the game...",
-    "Your copy of the game", "The PCSA00029 (US) or PCSF00012 (Europe) folder copied off the console, with sce_sys/package/work.bin",
+    "Your copy of the game", "The folder PCSA00029 (US), PCSF00001 or PCSF00012 (Europe)",
     "The firmware file", "PSVUPDAT.PUP, PS Vita system update 3.74",
     "Choose", "PREPARE", "Cancel", "Preparing failed",
     "At least %d GB must be free in %s",
-    "This folder is not the game: it has no eboot.bin and sce_sys. Choose the PCSA00029 or PCSF00012 folder itself, unpacked (not a .zip, .7z, .pkg or .vpk file, nor the folder that holds it).",
+    "This folder is not the game: it has no eboot.bin and sce_sys. Choose the PCSA00029, PCSF00001 or PCSF00012 folder itself, unpacked (not a .zip, .7z, .pkg or .vpk file, nor the folder that holds it).",
     "This copy has no licence, sce_sys/package/work.bin: it cannot be decrypted without it. The folder is needed as NoNpDrm copies it off the console.",
     "Once only: about 15 minutes. The game is decrypted, recompiled and compiled on this PC.",
-    "The game is ready but must be compiled for this version of the port: about 6 minutes.",
+    "The game is made ready for this version of the port, once.",
+    "ALMOST READY", "about %d minutes left", "less than a minute left",
     {"Decrypting the firmware", "Decrypting the game", "Checking version 1.00", "Analysing the code",
      "ARM code to C", "Compiling", "Linking"},
     "Enter",
@@ -314,12 +339,13 @@ const Texts kEnglish = {
     "Controller layout", "How the touch screen's actions are done: as on the handheld, or the PS TV's own layout, buttons only. Next start",
     {"Ask", "Standard", "PS TV"},
     "The file comes from Sony's website: the PS Vita system update 3.74.", "Get it from Sony",
-    "Change copy",
+    "Change copy", "Play the previous version",
     "Looking for a new version...", "This is the latest version", "abyssport %s is out", "On the release page, with what is new", "Open",
     "NEW VERSION", "abyssport %s is out. What is new:", "OPEN THE PAGE", "This copy is portable: download the new version from the release page.",
     "Later", "Updates", "Look for a new abyssport on GitHub when the launcher opens",
     "Logs", "Open the folder", "The game crashed last time", "abyss-crash-report.zip is ready to attach to a report",
     "Report", "Report the crash",
+    "abyssport needs a graphics card with Vulkan, and Windows has none it can use here.\nCard found: %s\n\nInstall the latest driver from NVIDIA's, AMD's or Intel's site and try again.",
 };
 
 std::string setting(const char* key, const char* def) {
@@ -341,7 +367,9 @@ const Texts kPortuguese = {
     "Proporção", "Mais larga: o jogo mostra mais da cena nas laterais", {"16:9", "21:9", "32:9", "Janela"},
     "Modo de janela", "F11 durante o jogo", {"Janela", "Tela cheia"},
     "Resolução interna", "Bordas mais suaves, mais trabalho para a placa de vídeo",
+    "Resolução do mundo", "Reduzida: mais leve, menos nítida (desde 2x)", {"Reduzida", "Completa"},
     "Quadros por segundo", "30 como no console; 60 é experimental",
+    "Resposta a 60 fps", "Rápida: comandos antes, mas trava mais em PC lento", {"Suave", "Rápida"},
     "Filtragem de texturas",
     "FSR 3.1", "Anti-aliasing e reconstrução da AMD", "Bordas suaves", "Anti-aliasing na imagem final", "Nitidez",
     "Oclusão de ambiente", "Sombras suaves em cantos e contatos", "Sombras", {"Originais", "Suaves", "Mais suaves"},
@@ -350,6 +378,7 @@ const Texts kPortuguese = {
     "Idioma do jogo", "Textos e vozes: Automático segue o Windows",
     "Menu de depuração", "O menu dos desenvolvedores: todos os capítulos, trapaças. A partir do próximo início", "É preciso refazer o jogo: Trocar cópia, escolha sua cópia, Preparar",
     "Pular a introdução", "Direto à tela de título ao iniciar. A partir do próximo início",
+    "Dicas na tela", "Os quadros no alto à direita: controles e shaders",
     "Volume", "Não", "Sim",
     "Os controles funcionam como estão. Aqui você escolhe teclas e mouse, e vê como jogar sem toque.",
     "Teclado", "Mouse e controle", "Como jogar",
@@ -357,6 +386,7 @@ const Texts kPortuguese = {
     "Comandos", "Automático segue o último dispositivo usado", {"Automático", "Controle", "Teclado e mouse"},
     "Sensibilidade do mouse", "Mouse invertido", "Botões L e R", "Nos gatilhos ou nos botões de ombro do controle",
     {"Gatilhos", "Ombros"}, "Giroscópio do controle", "DualShock 4, DualSense e Switch Pro: inclinam como o console",
+    "Câmera no controle", "Rápida: gira já com meio analógico, sem início lento", {"Original", "Rápida"},
     "Velocidade do cursor touch", "O cursor que LB e RB levam às telas touch, movido com os analógicos",
     "Com o mouse capturado, seus botões são ações. Clique para alterar, clique direito para voltar.",
     {"Botão esquerdo", "Botão direito", "Botão do meio", "Lateral 1", "Lateral 2"},
@@ -400,14 +430,15 @@ const Texts kPortuguese = {
     "Jogo", "pronto", "a preparar", "Controle", "conectado", "não conectado", "Versão",
     "Mover", "Selecionar", "Voltar", "Páginas", "Abas",
     "Iniciando o jogo...",
-    "Sua cópia do jogo", "A pasta PCSA00029 (EUA) ou PCSF00012 (Europa) copiada do console, com sce_sys/package/work.bin",
+    "Sua cópia do jogo", "A pasta PCSA00029 (EUA), PCSF00001 ou PCSF00012 (Europa)",
     "O arquivo do firmware", "PSVUPDAT.PUP, atualização 3.74 do sistema do PS Vita",
     "Escolher", "PREPARAR", "Cancelar", "A preparação falhou",
     "São necessários pelo menos %d GB livres em %s",
-    "Esta pasta não é o jogo: não contém eboot.bin e sce_sys. Escolha a própria pasta PCSA00029 ou PCSF00012, extraída (não um arquivo .zip, .7z, .pkg ou .vpk, nem a pasta que a contém).",
+    "Esta pasta não é o jogo: não contém eboot.bin e sce_sys. Escolha a própria pasta PCSA00029, PCSF00001 ou PCSF00012, extraída (não um arquivo .zip, .7z, .pkg ou .vpk, nem a pasta que a contém).",
     "Esta cópia não tem a licença, sce_sys/package/work.bin: sem ela não pode ser decifrada. É preciso a pasta como o NoNpDrm a copia do console.",
     "Só uma vez: cerca de 15 minutos. O jogo é descriptografado, recompilado e compilado neste PC.",
-    "O jogo está pronto, mas precisa ser compilado para esta versão do port: cerca de 6 minutos.",
+    "O jogo é preparado para esta versão do port, uma única vez.",
+    "QUASE PRONTO", "cerca de %d minutos", "menos de um minuto",
     {"Descriptografando o firmware", "Descriptografando o jogo", "Verificando a versão 1.00", "Analisando o código",
      "Código ARM em C", "Compilando", "Vinculando"},
     "Enter",
@@ -417,12 +448,13 @@ const Texts kPortuguese = {
     "Layout dos comandos", "Como as ações de toque são feitas: como no portátil, ou o layout do PS TV, só botões. No próximo início",
     {"Perguntar", "Padrão", "PS TV"},
     "O arquivo é baixado do site da Sony: a atualização do sistema PS Vita 3.74.", "Baixar da Sony",
-    "Trocar cópia",
+    "Trocar cópia", "Jogar a versão anterior",
     "Procurando uma versão nova...", "Esta é a versão mais recente", "Saiu o abyssport %s", "Na página da versão, com as novidades", "Abrir",
     "NOVA VERSÃO", "Saiu o abyssport %s. Novidades:", "ABRIR A PÁGINA", "Esta cópia é portátil: baixe a nova versão na página da versão.",
     "Mais tarde", "Atualizações", "Procurar um novo abyssport no GitHub ao abrir o launcher",
     "Logs", "Abrir a pasta", "O jogo travou da última vez", "abyss-crash-report.zip está pronto para anexar a um relato",
     "Relatar", "Relatar o travamento",
+    "O abyssport precisa de uma placa de vídeo com Vulkan, e o Windows não oferece nenhuma utilizável aqui.\nPlaca encontrada: %s\n\nInstale o driver mais recente do site da NVIDIA, AMD ou Intel e tente de novo.",
 };
 
 const Texts kSpanish = {
@@ -439,7 +471,9 @@ const Texts kSpanish = {
     "Relación de aspecto", "Más ancha: el juego muestra más escena a los lados", {"16:9", "21:9", "32:9", "Ventana"},
     "Modo de ventana", "F11 durante el juego", {"Ventana", "Pantalla completa"},
     "Resolución interna", "Bordes más suaves, más trabajo para la tarjeta gráfica",
+    "Resolución del mundo", "Reducida: más ligera, algo menos nítida (desde 2x)", {"Reducida", "Completa"},
     "Fotogramas por segundo", "30 como en la consola; 60 es experimental",
+    "Respuesta a 60 fps", "Rápida: controles antes, más tirones si el PC va justo", {"Fluida", "Rápida"},
     "Filtrado de texturas",
     "FSR 3.1", "Antialiasing y reconstrucción de AMD", "Bordes suaves", "Antialiasing sobre la imagen final", "Nitidez",
     "Oclusión ambiental", "Sombras suaves en esquinas y contactos", "Sombras", {"Originales", "Suaves", "Más suaves"},
@@ -448,6 +482,7 @@ const Texts kSpanish = {
     "Idioma del juego", "Textos y voces: Automático sigue a Windows",
     "Menú de depuración", "El menú de los desarrolladores: todos los capítulos, trucos. Desde el próximo inicio", "Hay que rehacer el juego: Cambiar copia, elige tu copia, Preparar",
     "Saltar la introducción", "Directo a la pantalla de título al iniciar. Desde el próximo inicio",
+    "Consejos en pantalla", "Arriba a la derecha: controles y shaders",
     "Volumen", "No", "Sí",
     "Los mandos funcionan tal cual. Aquí eliges teclas y ratón, y ves cómo se juega sin pantalla táctil.",
     "Teclado", "Ratón y mando", "Cómo se juega",
@@ -455,6 +490,7 @@ const Texts kSpanish = {
     "Controles", "Automático sigue el último dispositivo usado", {"Automático", "Mando", "Teclado y ratón"},
     "Sensibilidad del ratón", "Ratón invertido", "Botones L y R", "En los gatillos o en los botones superiores del mando",
     {"Gatillos", "Superiores"}, "Giroscopio del mando", "DualShock 4, DualSense y Switch Pro: se inclinan como la consola",
+    "Cámara con el mando", "Rápida: gira ya con medio joystick, sin arranque lento", {"Original", "Rápida"},
     "Velocidad del cursor táctil", "El cursor que LB y RB llevan a las pantallas táctiles, movido con los joysticks",
     "Con el ratón capturado sus botones son acciones. Clic para cambiar, clic derecho para volver.",
     {"Botón izquierdo", "Botón derecho", "Botón central", "Lateral 1", "Lateral 2"},
@@ -498,14 +534,15 @@ const Texts kSpanish = {
     "Juego", "listo", "por preparar", "Mando", "conectado", "no conectado", "Versión",
     "Mover", "Seleccionar", "Atrás", "Páginas", "Pestañas",
     "Iniciando el juego...",
-    "Tu copia del juego", "La carpeta PCSA00029 (EE. UU.) o PCSF00012 (Europa) copiada de la consola, con sce_sys/package/work.bin",
+    "Tu copia del juego", "La carpeta PCSA00029 (EE. UU.), PCSF00001 o PCSF00012 (Europa)",
     "El archivo del firmware", "PSVUPDAT.PUP, actualización 3.74 del sistema de PS Vita",
     "Elegir", "PREPARAR", "Cancelar", "La preparación falló",
     "Se necesitan al menos %d GB libres en %s",
-    "Esta carpeta no es el juego: no contiene eboot.bin y sce_sys. Elige la propia carpeta PCSA00029 o PCSF00012, extraída (no un archivo .zip, .7z, .pkg o .vpk, ni la carpeta que la contiene).",
+    "Esta carpeta no es el juego: no contiene eboot.bin y sce_sys. Elige la propia carpeta PCSA00029, PCSF00001 o PCSF00012, extraída (no un archivo .zip, .7z, .pkg o .vpk, ni la carpeta que la contiene).",
     "A esta copia le falta la licencia, sce_sys/package/work.bin: sin ella no se puede descifrar. Hace falta la carpeta tal como NoNpDrm la copia de la consola.",
     "Solo una vez: unos 15 minutos. El juego se descifra, se recompila y se compila en este PC.",
-    "El juego está listo, pero debe compilarse para esta versión del port: unos 6 minutos.",
+    "El juego se prepara para esta versión del port, una sola vez.",
+    "CASI LISTO", "unos %d minutos", "menos de un minuto",
     {"Descifrando el firmware", "Descifrando el juego", "Comprobando la versión 1.00", "Analizando el código",
      "Código ARM a C", "Compilando", "Enlazando"},
     "Intro",
@@ -514,13 +551,14 @@ const Texts kSpanish = {
     "Rendimiento en pantalla", "Fotogramas por segundo y tiempos sobre el juego (también F10)", {"No", "Básico", "Completo"},
     "Esquema de los controles", "Cómo se hacen las acciones táctiles: como en la portátil, o el esquema de PS TV, solo botones. Al próximo inicio",
     {"Preguntar", "Estándar", "PS TV"},
-    "El archivo se descarga de la web de Sony: la actualización del sistema PS Vita 3.74.", "Descargar de Sony",
-    "Cambiar copia",
+    "El archivo se descarga de la web de Sony: actualización 3.74.", "Descargar de Sony",
+    "Cambiar copia", "Jugar a la versión anterior",
     "Buscando una versión nueva...", "Es la última versión", "Ha salido abyssport %s", "En la página de la versión, con las novedades", "Abrir",
     "NUEVA VERSIÓN", "Ha salido abyssport %s. Novedades:", "ABRIR LA PÁGINA", "Esta copia es portátil: descarga la nueva versión de la página de la versión.",
     "Más tarde", "Actualizaciones", "Buscar un abyssport nuevo en GitHub al abrir el launcher",
     "Registros", "Abrir la carpeta", "El juego se cerró por un error la última vez", "abyss-crash-report.zip está listo para adjuntar a un informe",
     "Informar", "Informar del fallo",
+    "abyssport necesita una tarjeta gráfica con Vulkan, y aquí Windows no ofrece ninguna que pueda usar.\nTarjeta encontrada: %s\n\nInstala el último controlador desde la web de NVIDIA, AMD o Intel y vuelve a intentarlo.",
 };
 
 // The launcher's language: the setting, else Windows' (Italian, Portuguese, Spanish, else English).
@@ -685,41 +723,23 @@ struct UpdateCheck {
     int state = 3;  // 0 checking, 1 up to date, 2 newer found, 3 none (off, failed, or the game's menu)
     std::string version, url;
     std::vector<std::string> points;  // what is new, from the release's notes
+    std::string setup_url, sums_url;  // the release's installer and its SHA256SUMS
+    bool can_install = false;         // this program is signed: a downloaded installer can be compared with it
+    int download = 0;                 // 0 none, 1 downloading, 2 checked (the player installs it), 3 failed
+    uint64_t received = 0, size = 0;  // of the installer, while it downloads
+    std::atomic<bool> cancel{false};  // the launcher closes
+    fs::path setup_file;
 };
 #ifndef ABYSS_LAUNCHER_IN_GAME
 constexpr char kRepository[] = "SickSartori/abyssport";
-// A GET over HTTPS (WinHTTP follows redirects), at most a few seconds each way; the body only when the answer is 200.
-std::string https_get(const std::wstring& url, const wchar_t* headers, DWORD* status) {
-    std::string body;
-    *status = 0;
-    wchar_t host[256] = {}, path[2048] = {}, query[2048] = {};
-    URL_COMPONENTS parts = {sizeof(parts)};
-    parts.lpszHostName = host;
-    parts.dwHostNameLength = 256;
-    parts.lpszUrlPath = path;
-    parts.dwUrlPathLength = 2048;
-    parts.lpszExtraInfo = query;
-    parts.dwExtraInfoLength = 2048;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return body;
-    const std::wstring target = std::wstring(path) + query;
-    const std::string version = ABYSS_VERSION;
-    const std::wstring agent = L"abyssport/" + std::wstring(version.begin(), version.end());
-    HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
-    if (session) WinHttpSetTimeouts(session, 5000, 5000, 5000, 5000);   // (closing the launcher waits for it)
-    HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
-    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", target.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr;
-    DWORD size = sizeof(*status);
-    if (request && WinHttpSendRequest(request, headers ? headers : WINHTTP_NO_ADDITIONAL_HEADERS, headers ? static_cast<DWORD>(-1) : 0, nullptr, 0, 0, 0) &&
-        WinHttpReceiveResponse(request, nullptr) &&
-        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, status, &size, nullptr) && *status == 200) {
-        char buffer[16384];
-        DWORD read = 0;
-        while (WinHttpReadData(request, buffer, sizeof(buffer), &read) && read) body.append(buffer, read);
-    }
-    if (request) WinHttpCloseHandle(request);
-    if (connection) WinHttpCloseHandle(connection);
-    if (session) WinHttpCloseHandle(session);
-    return body;
+std::string update_get(const std::string& url, const wchar_t* headers, unsigned long* status, const std::function<bool(uint64_t, uint64_t)>& progress = nullptr) {
+    const std::string agent = "abyssport/" ABYSS_VERSION;
+    return update::https_get(std::wstring(url.begin(), url.end()), std::wstring(agent.begin(), agent.end()).c_str(), headers, status, progress);
+}
+fs::path program_file() {
+    std::wstring path(32768, 0);
+    path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+    return path;
 }
 // ABYSS_UPDATE_TEST=<version>: the launcher takes itself for that version (a test of the notice).
 const char* update_test() {
@@ -727,22 +747,52 @@ const char* update_test() {
     static const bool set = GetEnvironmentVariableA("ABYSS_UPDATE_TEST", version, sizeof(version)) > 0;
     return set ? version : nullptr;
 }
-// The latest release on GitHub: its tag, its page (only the repository's own) and the points of its notes.
+// The latest release on GitHub: its tag, its page and files (only the repository's own) and the points of its notes.
 void check_for_updates(UpdateCheck* check) {
-    wchar_t latest[160];
-    std::swprintf(latest, 160, L"https://api.github.com/repos/%hs/releases/latest", kRepository);
-    DWORD status = 0;
-    const std::string body = https_get(latest, L"Accept: application/vnd.github+json\r\n", &status);
+    unsigned long status = 0;
+    const std::string body = update_get(std::string("https://api.github.com/repos/") + kRepository + "/releases/latest", L"Accept: application/vnd.github+json\r\n", &status);
     const std::string tag = update::json_text(body, "tag_name"), url = update::json_text(body, "html_url");
+    const bool newer = !tag.empty() && update::version_numbers(tag) > update::version_numbers(update_test() ? update_test() : ABYSS_VERSION);
+    const bool can_install = newer && !update::file_publisher(program_file()).empty();
     std::lock_guard<std::mutex> lock(check->mutex);
-    if (tag.empty()) {
-        check->state = 3;
-        return;
-    }
-    check->state = update::version_numbers(tag) > update::version_numbers(update_test() ? update_test() : ABYSS_VERSION) ? 2 : 1;
+    check->state = tag.empty() ? 3 : newer ? 2 : 1;
+    if (tag.empty()) return;
     check->version = tag;
+    check->can_install = can_install;
     check->url = update::release_link(url, kRepository, "tag/") ? url : std::string("https://github.com/") + kRepository + "/releases";
+    const std::string marker = "\"browser_download_url\":\"";
+    for (size_t at = body.find(marker); at != std::string::npos; at = body.find(marker, at + 1)) {
+        const size_t start = at + marker.size(), end = body.find('"', start);
+        const std::string asset = body.substr(start, end - start);
+        if (!update::release_link(asset, kRepository, "download/")) continue;
+        const auto ends = [&asset](const std::string& with) { return asset.size() > with.size() && asset.compare(asset.size() - with.size(), std::string::npos, with) == 0; };
+        if (ends("-setup.exe")) check->setup_url = asset;
+        if (ends("/SHA256SUMS")) check->sums_url = asset;
+    }
     check->points = update::release_points(update::json_text(body, "body"), 6);
+}
+// The release's SHA256SUMS, then its installer: kept (in %TEMP%\abyssport-update) only if the list has its hash and it is
+// signed by this program's publisher (update_install.h). The player starts it (install_update), never this.
+void download_update(UpdateCheck* check) {
+    std::string setup_url, sums_url;
+    {
+        std::lock_guard<std::mutex> lock(check->mutex);
+        setup_url = check->setup_url, sums_url = check->sums_url;
+    }
+    unsigned long status = 0;
+    const std::string sums = update_get(sums_url, nullptr, &status);
+    const std::string installer = sums.empty() ? std::string() : update_get(setup_url, nullptr, &status, [check](uint64_t received, uint64_t size) {
+        std::lock_guard<std::mutex> lock(check->mutex);
+        check->received = received, check->size = size;
+        return !check->cancel;
+    });
+    std::error_code error;
+    const char* why = nullptr;
+    const fs::path setup = update::save_installer(installer, sums, setup_url.substr(setup_url.rfind('/') + 1), fs::temp_directory_path(error) / "abyssport-update",
+                                                  [](const fs::path& file) { return update::same_publisher(file, program_file()); }, &why);
+    std::lock_guard<std::mutex> lock(check->mutex);
+    check->download = why ? 3 : 2;
+    check->setup_file = setup;
 }
 #endif
 
@@ -805,11 +855,20 @@ ImU32 fade(ImU32 colour, float alpha = 1) {
 ImU32 mix(ImU32 a, ImU32 b, float t) {
     return ImGui::ColorConvertFloat4ToU32(ImLerp(ImGui::ColorConvertU32ToFloat4(a), ImGui::ColorConvertU32ToFloat4(b), t));
 }
+// A text of one place only, beside its use.
+const char* in_language(const char* english, const char* italian, const char* portuguese, const char* spanish) {
+    const std::string language = launcher_language();
+    return language == "it" ? italian : language == "pt" ? portuguese : language == "es" ? spanish : english;
+}
 float ease_out(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return 1 - (1 - t) * (1 - t) * (1 - t);
 }
+// A question is over everything (Launcher::ask_dialog): what is under it takes no keys, wheel or clicks, until the keys
+// that answered it are let go (a held Esc repeats, and would go on to close the menu).
+bool g_asking = false;
 bool key_pressed(std::initializer_list<ImGuiKey> keys) {
+    if (g_asking) return false;
     for (const ImGuiKey key : keys) {
         if (ImGui::IsKeyPressed(key)) return true;
     }
@@ -817,6 +876,7 @@ bool key_pressed(std::initializer_list<ImGuiKey> keys) {
 }
 // Held keys repeat at a menu's pace (0.4 s, then every 0.15 s), not ImGui's 20 a second.
 bool menu_key_pressed(std::initializer_list<ImGuiKey> keys) {
+    if (g_asking) return false;
     for (const ImGuiKey key : keys) {
         if (ImGui::GetKeyPressedAmount(key, 0.4f, 0.15f) > 0) return true;
     }
@@ -843,14 +903,50 @@ constexpr MouseBind kMouseBinds[5] = {{"mouse_left", "r"}, {"mouse_right", "l"},
 // --- styles: what Original and Enhanced set (mc3port's launcher_style.h, with text values) ---
 
 struct StyleValue {
-    const char *key, *original, *enhanced, *runtime;  // "auto": the resolution that fills the screen; runtime: what the game uses when the key is not set
+    const char *key, *original, *enhanced, *runtime;  // "auto": the resolution that fills the screen, "card": for the graphics card (enhanced_value); runtime: what the game uses when the key is not set
 };
 constexpr StyleValue kStyleValues[] = {
     {"frame_rate", "30", "30", "30"},  {"aspect_ratio", "native", "native", "native"}, {"render_scale", "1", "auto", "1"},
+    {"full_res_world", "1", "card", "1"},
     {"anisotropy", "1", "16", "16"},   {"fsr", "0", "0", "0"},                    {"post_aa", "0", "1", "1"},
     {"sharpen", "0", "0.35", "0.35"},    {"ssao", "0", "1", "1"},                   {"shadow_filter", "0", "1", "1"},
 };
 enum { kStyleOriginal, kStyleEnhanced, kStyleCustom };
+
+#ifndef ABYSS_LAUNCHER_IN_GAME
+struct GraphicsCard {
+    std::string name;
+    bool integrated = false;   // a chip that shares the PC's memory
+};
+// The card the game will draw with: the one SDL picks on Vulkan (a card of its own before an integrated chip, the first of
+// them), not this window's, which opens on Direct3D 12, nor the screen's (on a laptop often the integrated one).
+GraphicsCard game_card() {
+    GraphicsCard card;
+    if (!SDL_Vulkan_LoadLibrary(nullptr)) return card;
+    const auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+    const auto create = reinterpret_cast<PFN_vkCreateInstance>(get(nullptr, "vkCreateInstance"));
+    VkInstanceCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    VkInstance instance = nullptr;
+    if (create && create(&info, nullptr, &instance) == VK_SUCCESS) {
+        const auto list = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(get(instance, "vkEnumeratePhysicalDevices"));
+        const auto read = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(get(instance, "vkGetPhysicalDeviceProperties"));
+        VkPhysicalDevice devices[8];
+        uint32_t count = 8;
+        if (list(instance, &count, devices) < 0) count = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            VkPhysicalDeviceProperties now = {};
+            read(devices[i], &now);
+            const bool own = now.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+            if (!own && now.deviceType != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) continue;
+            if (card.name.empty() || (own && card.integrated)) card = {now.deviceName, !own};
+        }
+        reinterpret_cast<PFN_vkDestroyInstance>(get(instance, "vkDestroyInstance"))(instance, nullptr);
+    }
+    SDL_Vulkan_UnloadLibrary();
+    return card;
+}
+#endif
 
 class Launcher {
 public:
@@ -883,6 +979,23 @@ private:
     void setup_rows();
     void cancel_setup();
     void update_row();
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    bool installed_copy() const;
+    bool self_update();
+    void start_update_download();
+    void install_update();
+    std::thread download_thread_;
+    LauncherMusic music_;
+    bool install_requested_ = false;   // Install pressed: done between frames
+    int download_shown_ = 0;
+    // The copies of the saves (saves_backup.h), read again after each change.
+    void read_saves();
+    void saves_rows();
+    bool button_row(const char* heading, const char* detail, const char* label, const char* id);
+    std::vector<saves_backup::Backup> backups_;
+    fs::file_time_type saves_newest_ = fs::file_time_type::min();
+    std::string saves_line_, restore_line_;   // what the last copy or restore did
+#endif
     bool update_available();
     void page_update();
     void frame(float now, float dt);
@@ -893,6 +1006,15 @@ private:
     void after_frame(float now);
     void back_to_menu();
     void leave_page_on_left();
+    // Asked first, over everything: back to the launcher, quit, the default keys; and the notice after a crash.
+    enum class Ask { kNone, kLauncher, kQuit, kKeys, kCrash };
+    void ask(Ask what);
+    void ask_dialog();
+    void ask_keys();
+    Ask ask_ = Ask::kNone;
+    bool ask_yes_ = false;   // the button selected: Cancel until moved
+    int ask_frame_ = 0;
+    float ask_since_ = 0;
     void claim_focus() {
         if (!focus_panel_) return;
         ImGui::SetKeyboardFocusHere();
@@ -902,7 +1024,7 @@ private:
     void configure_navigation() {
         constexpr ImGuiConfigFlags kNavigation = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
         ImGuiIO& io = ImGui::GetIO();
-        if (menu_has_focus_) io.ConfigFlags &= ~kNavigation; else io.ConfigFlags |= kNavigation;
+        if (menu_has_focus_ || ask_ != Ask::kNone || g_asking) io.ConfigFlags &= ~kNavigation; else io.ConfigFlags |= kNavigation;
     }
     bool nav_selected() const { return ImGui::IsItemFocused() && !menu_has_focus_ && ImGui::GetCurrentContext()->NavCursorVisible; }
     void focus_frame(ImVec2 a, ImVec2 b) {
@@ -951,7 +1073,8 @@ private:
     void style_row();
     int style() const;
     void apply_style(int style);
-    std::string auto_scale() const;
+    std::string enhanced_value(const StyleValue& value, bool integrated) const;
+    bool integrated_card() const;
     // A setting on a segmented control: the values in `values`, the labels beside them.
     void choice(const char* key, const char* def, const char* const* values, const char* const* labels, int count,
                 const char* const* details = nullptr, float wide = 0);
@@ -984,6 +1107,7 @@ private:
 
     fs::path exe_directory_, game_directory_, program_;
     bool game_ready_ = false, program_ready_ = false, pad_connected_ = false;
+    bool outdated_ = false;     // the program there was compiled by another version: played only if compiling it again fails
     bool tools_ready_ = false;  // the release: Python, the tools, the runtime and the compiler beside the launcher
 
     // The first run, on a worker thread: everything under setup_lock_ is shared with it. The dialogs' answers too
@@ -994,6 +1118,9 @@ private:
     bool setup_running_ = false, setup_done_ = false, setup_cancelled_ = false;
     int setup_step_ = 0;           // Texts::steps
     float setup_progress_ = 0;
+    int setup_from_ = -1;          // compiling: where it started, out of 100 (-1: not yet), and when; the seconds left (-1: not known)
+    Uint64 setup_since_ = 0;
+    int setup_left_ = -1;
     std::string setup_error_, setup_tail_;
     std::string chosen_copy_, chosen_pup_;   // UTF-8
     bool prepare_auto_ = false;              // ABYSS_LAUNCHER_PREPARE: started by a script, which waits for the end
@@ -1014,6 +1141,7 @@ private:
     fs::path files_directory() const { std::error_code e; return fs::is_directory(exe_directory_ / "files", e) ? exe_directory_ / "files" : exe_directory_; }
     fs::path data_directory_;
     void find_data_directory();
+    bool only_one();
     void remove_old_layout();
     fs::path logs_directory() const { return data_directory_.empty() ? game_directory_ / "logs" : data_directory_ / "logs"; }
     fs::path saves_directory() const { return data_directory_.empty() ? game_directory_ / "fs" / "savedata0" : data_directory_ / "saves"; }
@@ -1037,9 +1165,14 @@ private:
     bool copy_old_saves();
     bool crash_ready_ = false;
     std::string crash_summary_;
+    // (the game hides them in the lines it prints most; this takes the rest, and the logs of older versions)
+    void hide_names_in_logs() { for (const char* name : {"abyss.log", "abyss-previous.log"}) crash_report::hide_user_names_in(logs_directory() / name); }
+    void crash_notice();
     void check_crash() { if (game_ready_) crash_ready_ = crash_report::make(logs_directory(), crash_summary_) || crash_ready_; }
     void show_log();
     void report_problem();
+    std::string install_kind() const;
+    std::string card_name() const;
     std::vector<std::string> game_languages_;   // the copy's (game_language)
     UpdateCheck updates_;
     std::thread update_thread_;
@@ -1064,6 +1197,9 @@ private:
     bool row_marked_ = false;
     ImVec2 row_a_{}, row_b_{};
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    GraphicsCard card_;
+#endif
     ImDrawList* list_ = nullptr;
     ImVec2 origin_;  // panel content top left
     float panel_width_ = 0, cursor_ = 0, row_extra_ = 0;
@@ -1086,6 +1222,14 @@ private:
 
 // --- start-up ---
 
+// The name Windows has for the main screen's graphics card.
+std::string graphics_card() {
+    DISPLAY_DEVICEA card = {sizeof(card)};
+    for (DWORD i = 0; EnumDisplayDevicesA(nullptr, i, &card, 0); ++i)
+        if (card.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) return card.DeviceString;
+    return "?";
+}
+
 bool Launcher::start() {
     // A controller's input even when Windows hasn't given the window the focus: SDL drops it otherwise, and a launcher
     // opened by another program (RecompLauncher, the installer's last page, a shortcut while something else had the
@@ -1096,6 +1240,12 @@ bool Launcher::start() {
     const char* base = SDL_GetBasePath();
     exe_directory_ = base ? fs::path(base) : fs::current_path();
     find_data_directory();
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (!only_one()) {
+        done_ = true;
+        return true;
+    }
+#endif
     remove_old_layout();
 
     // The settings: the game's own file (in the folder it runs from) under the shared one, as the runtime reads them.
@@ -1105,6 +1255,16 @@ bool Launcher::start() {
         settings_load_shared((std::string(pref) + "settings.ini").c_str());
         SDL_free(pref);
     }
+
+    // The game draws with Vulkan only (gfx/gfx_gpu.c, gfx_gpu_create_device); this window would open with Direct3D 12 too,
+    // let the player prepare the game, and the game would then show nothing.
+    if (!SDL_GPUSupportsShaderFormats(SDL_GPU_SHADERFORMAT_SPIRV, nullptr)) {
+        SDL_SetError(T().no_vulkan, graphics_card().c_str());
+        return false;
+    }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    card_ = game_card();
+#endif
 
     float display_scale = 1;
     SDL_Rect bounds = {0, 0, 1920, 1080};
@@ -1153,6 +1313,9 @@ bool Launcher::start() {
     load_fonts();
     std::srand(static_cast<unsigned>(SDL_GetPerformanceCounter()));   // (which of our backgrounds, and the dust)
     load_art();
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    read_saves();
+#endif
     // The first time: Enhanced, as the other ports start (the game alone starts on its own defaults), unless a style
     // key was already set from outside (RecompLauncher's settings).
     const bool style_key_set = std::any_of(std::begin(kStyleValues), std::end(kStyleValues), [](const StyleValue& v) { return settings_has(v.key); });
@@ -1162,6 +1325,11 @@ bool Launcher::start() {
 
 void Launcher::stop() {
     if (setup_thread_.joinable()) cancel_setup();   // closing the launcher ends the tools and compilers too
+    updates_.cancel = true;
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    music_.close();
+    if (download_thread_.joinable()) download_thread_.join();
+#endif
     if (update_thread_.joinable()) update_thread_.join();
     if (device_) SDL_WaitForGPUIdle(device_);
     if (ImGui::GetCurrentContext()) {
@@ -1359,6 +1527,38 @@ void Launcher::find_data_directory() {
 #endif
 }
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+// One launcher and one game at a time on a player's folder: two games would save over each other, and a second launcher moves
+// the log the first one's game is writing. The lock's handle goes to the game too (inherited, start_game), which holds it
+// after a launcher that was stopped. Not for a picture (ABYSS_LAUNCHER_SHOT), which only looks.
+bool Launcher::only_one() {
+    if (std::getenv("ABYSS_LAUNCHER_SHOT")) return true;
+    std::error_code error;
+    std::wstring folder = fs::weakly_canonical(data_directory_, error).wstring();
+    if (error) folder = data_directory_.wstring();
+    CharLowerW(folder.data());
+    SECURITY_ATTRIBUTES inherit = {sizeof(inherit), nullptr, TRUE};
+    const std::wstring name = L"Local\\abyssport-" + std::to_wstring(std::hash<std::wstring>()(folder));
+    const HANDLE lock = CreateMutexW(&inherit, FALSE, name.c_str());   // held until the program ends
+    if (!lock || GetLastError() != ERROR_ALREADY_EXISTS) return true;
+    if (std::getenv("ABYSS_LAUNCHER_PREPARE")) {   // a script: its exit code says so
+        prepare_auto_ = true;
+        return false;
+    }
+    if (char* pref = SDL_GetPrefPath(nullptr, "abyssport")) {   // (the language)
+        settings_load_shared((std::string(pref) + "settings.ini").c_str());
+        SDL_free(pref);
+    }
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "abyssport",
+                             in_language("abyssport is already open. If you can't see it, close abyss.exe and abyssport.exe in Task Manager.",
+                                         "abyssport è già aperto. Se non lo vedi, chiudi abyss.exe e abyssport.exe da Gestione attività.",
+                                         "O abyssport já está aberto. Se não o vê, feche abyss.exe e abyssport.exe no Gerenciador de Tarefas.",
+                                         "abyssport ya está abierto. Si no lo ves, cierra abyss.exe y abyssport.exe en el Administrador de tareas."),
+                             nullptr);
+    return false;
+}
+#endif
+
 // A zip of 0.1.3 or later extracted over 0.1.2 or before: the old copies of what is now in files\ and docs\ (python,
 // the compiler, the runtime, the tools, the pictures, the licences, the source: about 5,700 files nothing reads any more)
 // go, by these names only, and only once the new ones are there. The installer does the same ([InstallDelete]);
@@ -1376,7 +1576,7 @@ void Launcher::remove_old_layout() {
 
 // Saves from 0.1.2 and before, in the game's own folder (<recomp>/fs/savedata0): copied to the player's folder the first
 // time, when it has none, and compared file by file before the copy is used; the old ones stay where they were (nothing is
-// lost if anything goes wrong). Into a folder under another name first, so a copy cut short never looks like the saves.
+// lost if anything goes wrong).
 bool Launcher::copy_old_saves() {
     saves_note_.clear();
     if (data_directory_.empty() || !game_ready_) return true;
@@ -1385,23 +1585,7 @@ bool Launcher::copy_old_saves() {
     if (has_files(saves) || !has_files(old)) return true;   // (done before, or nothing to copy)
     // an empty new folder (About's button, or made by hand) is not the saves: it goes, so the copy can take its name
     fs::remove_all(saves, error);
-    fs::path partial = saves;
-    partial += ".copying";
-    fs::remove_all(partial, error);
-    fs::create_directories(saves.parent_path(), error);   // (the player's folder, on its first use)
-    error.clear();
-    fs::copy(old, partial, fs::copy_options::recursive, error);
-    bool same = !error;
-    for (fs::recursive_directory_iterator it(old, error), end; same && !error && it != end; it.increment(error)) {
-        if (!it->is_regular_file(error)) continue;
-        const fs::path copy = partial / fs::relative(it->path(), old, error);
-        std::ifstream a(it->path(), std::ios::binary), b(copy, std::ios::binary);
-        same = a && b && std::equal(std::istreambuf_iterator<char>(a), std::istreambuf_iterator<char>(), std::istreambuf_iterator<char>(b));
-    }
-    if (same && !error) fs::rename(partial, saves, error);
-    if (!same || error) {
-        std::error_code ignored;
-        fs::remove_all(partial, ignored);
+    if (!saves_backup::copy_checked(old, saves)) {
         saves_note_ = "saves: the copy of " + old.string() + " to " + saves.string() + " failed or did not match: this run uses the old folder\n";
         return false;
     }
@@ -1427,6 +1611,7 @@ void Launcher::find_game() {
             break;
         }
     }
+    hide_names_in_logs();   // (the launcher closed with the game: a crash of the PC, both stopped from outside)
     check_crash();
     if (game_ready_) {
         if (FILE* file = std::fopen((game_directory_ / ".." / "version").string().c_str(), "r")) {
@@ -1464,6 +1649,12 @@ void Launcher::find_game() {
     program_ready_ = fs::exists(program_, error);
     tools_ready_ = fs::exists(files_directory() / "python" / "python.exe", error) && fs::exists(files_directory() / "tools" / "make_game.py", error) &&
                    fs::exists(files_directory() / "runtime" / "lib" / "libabyssrt.a", error);
+    // After an update the program is still the one the old version compiled, without what is new: compiled again first
+    // (run). tools/build_game.py leaves the version beside it; none: 0.1.3 and before.
+    const auto version = [](const fs::path& path) { std::string line; std::ifstream file(path); std::getline(file, line); return line; };
+    const std::string current = version(files_directory() / "runtime" / "version");
+    outdated_ = tools_ready_ && game_ready_ && program_ready_ && !current.empty() && version(fs::path(program_) += ".version") != current;
+    if (outdated_) program_ready_ = false;
 }
 
 // --- the first run: the game made from the player's copy ---
@@ -1526,9 +1717,12 @@ bool Launcher::run_tool(const std::wstring& command, bool making) {
                 setup_progress_ = 0.75f * (k - 1) / n;
             } else if (!making && std::sscanf(line.c_str(), " %d/%d", &k, &n) == 2 && n > 0) {
                 setup_step_ = 5;
+                if (setup_from_ < 0) { setup_from_ = k; setup_since_ = SDL_GetTicks(); }
+                if (k - setup_from_ >= 5) setup_left_ = static_cast<int>((SDL_GetTicks() - setup_since_) / 1000 * (n - k) / (k - setup_from_));
                 setup_progress_ = (game_ready_ ? 0.0f : 0.75f) + (game_ready_ ? 0.95f : 0.22f) * k / n;
             } else if (!making && line == "linking") {
                 setup_step_ = 6;
+                setup_left_ = -1;
             }
             if (line.rfind("make_game:", 0) == 0 || line.rfind("build_game:", 0) == 0) setup_error_ = line.substr(line.find(':') + 2);
             setup_tail_ += line + "\n";
@@ -1597,6 +1791,7 @@ void Launcher::start_setup() {
         setup_tail_.clear();
         setup_step_ = remake ? 0 : 5;
         setup_progress_ = 0;
+        setup_from_ = setup_left_ = -1;
         setup_done_ = setup_cancelled_ = false;
         if (!error && space.available < static_cast<std::uintmax_t>(need_gb) << 30) {
             char message[512];
@@ -1716,6 +1911,11 @@ void Launcher::setup_rows() {
         const ImVec2 a(origin_.x, origin_.y + cursor_);
         text(body_bold_, px(21), a, kInk, t.steps[setup_step_]);
         const float bar_y = a.y + px(34), width = panel_width_ - px(140);
+        char left[64] = "", how_far[96];
+        if (setup_left_ >= 60) std::snprintf(left, sizeof(left), t.minutes_left, setup_left_ / 60 + 1);
+        else if (setup_left_ >= 0) std::snprintf(left, sizeof(left), "%s", t.minute_left);
+        std::snprintf(how_far, sizeof(how_far), "%s%s%d%%", left, *left ? " \xC2\xB7 " : "", static_cast<int>(setup_progress_ * 100));
+        text(body_, px(18), ImVec2(a.x + width - measure(body_, px(18), how_far).x, a.y + px(3)), kDim, how_far);
         list_->AddRectFilled(ImVec2(a.x, bar_y), ImVec2(a.x + width, bar_y + px(8)), fade(IM_COL32(255, 255, 255, 30)));
         list_->AddRectFilled(ImVec2(a.x, bar_y), ImVec2(a.x + width * std::clamp(setup_progress_, 0.02f, 1.0f), bar_y + px(8)), fade(kGold));
         const float sweep = std::fmod(now, 1.6f) / 1.6f;   // it moves even when a step takes minutes
@@ -1730,7 +1930,8 @@ void Launcher::setup_rows() {
     const bool can_start = (game_ready_ && !change_copy_) || (!chosen_copy_.empty() && !chosen_pup_.empty());
     hold.unlock();
     if (!failure.empty()) {
-        status(false, t.failed, failure.c_str(), nullptr, "##failed", true);
+        status(false, t.failed, "", nullptr, "##failed", true);
+        lead(failure.c_str());   // (whole: a row cuts it at the panel's edge)
         if (!tail.empty()) {
             const char* last = tail.c_str() + tail.size();   // the last four lines, small
             for (int lines = 0; last > tail.c_str() && lines < 5; ) if (*--last == '\n') ++lines;
@@ -1738,13 +1939,16 @@ void Launcher::setup_rows() {
             cursor_ += px(80);
         }
     }
-    lead(game_ready_ && !change_copy_ ? t.compile_only : t.duration);
+    if (!game_ready_ || change_copy_) lead(t.duration);
     if (can_start && big_button(t.prepare, "##prepare", true)) start_setup();
 }
 
 // The game, as play.cmd starts it: in its own folder, told which libraries to load and where its shader recipes are.
 // The launcher's window is hidden meanwhile and comes back when the game ends.
 void Launcher::start_game() {
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    music_.close();
+#endif
     settings_save();
     SetEnvironmentVariableA("RECOMP_MODULES", "libc.img,libgxm_es4.img,libgpu_es4.img,libfios2.img,libscemp4.img");
     SetEnvironmentVariableA("RECOMP_TITLE", "PCSA00029");
@@ -1765,6 +1969,12 @@ void Launcher::start_game() {
     }
     // The player's folder (find_data_directory): the saves there (apputil.c RECOMP_SAVEDATA), copied from the game's folder
     // the first time; the game's menu opens the same folder (ABYSS_DATA_DIR).
+    SetEnvironmentVariableA("ABYSS_INSTALL_KIND", install_kind().c_str());   // (the menu's Report a problem)
+    SetEnvironmentVariableA("ABYSS_CARD_NAME", card_name().c_str());
+    SetEnvironmentVariableA("ABYSS_COPY", title_id_.c_str());
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    SetEnvironmentVariableA("ABYSS_CARD_INTEGRATED", card_.integrated ? "1" : nullptr);
+#endif
     const bool saves_copied = copy_old_saves();
     SetEnvironmentVariableW(L"ABYSS_DATA_DIR", data_directory_.empty() ? nullptr : data_directory_.c_str());
     SetEnvironmentVariableW(L"RECOMP_SAVEDATA", data_directory_.empty() || !saves_copied ? nullptr : saves_directory().c_str());
@@ -1781,7 +1991,13 @@ void Launcher::start_game() {
     HANDLE log = CreateFileW((logs / "abyss.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log != INVALID_HANDLE_VALUE) {   // the log's first lines: where the player's files are, and what happened to old saves
         const auto folder = data_directory_.u8string();
-        const std::string head = "abyssport " ABYSS_VERSION ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + saves_note_;
+        SYSTEMTIME here = {}, utc = {};
+        GetLocalTime(&here);
+        GetSystemTime(&utc);
+        char started_at[80];
+        std::snprintf(started_at, sizeof(started_at), "session: started %04u-%02u-%02u %02u:%02u (%02u:%02u UTC)\n", here.wYear, here.wMonth, here.wDay, here.wHour, here.wMinute, utc.wHour, utc.wMinute);
+        std::string head = "abyssport " ABYSS_VERSION + std::string(outdated_ ? " (the game compiled by an older version)" : "") + ": saves and logs in " + std::string(folder.begin(), folder.end()) + "\n" + started_at + saves_note_;
+        hide_user_names(head.data(), head.size());
         DWORD written = 0;
         WriteFile(log, head.data(), static_cast<DWORD>(head.size()), &written, nullptr);
     }
@@ -1806,7 +2022,17 @@ void Launcher::start_game() {
     GetExitCodeProcess(process.hProcess, &exit_code);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    if (exit_code == 3) {  // the player quit the game, not back to the launcher: it closes as well
+    // In the log: an end no crash report catches (a fail-fast, the game stopped from outside) leaves its code at least.
+    log = CreateFileW((logs / "abyss.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log != INVALID_HANDLE_VALUE) {
+        char line[64];
+        const int length = std::snprintf(line, sizeof(line), "\n== the game ended: exit code %#lx\n", exit_code);
+        DWORD written = 0;
+        WriteFile(log, line, static_cast<DWORD>(length), &written, nullptr);
+        CloseHandle(log);
+    }
+    hide_names_in_logs();
+    if (exit_code == 6 || (outdated_ && exit_code == 3)) {  // the player quit the game, not back to the launcher (window.c; 3 up to 0.1.3): it closes as well
         done_ = true;
         return;
     }
@@ -1815,6 +2041,9 @@ void Launcher::start_game() {
     SDL_RaiseWindow(window_);
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
     settings_load((game_directory_ / "settings.ini").string().c_str());  // what the in-game menu changed
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    read_saves();
+#endif
     start_time_ = page_since_ = static_cast<float>(ImGui::GetTime());
 }
 
@@ -2122,7 +2351,7 @@ void Launcher::focus_ring() {
 
 // Left or right on the selected row: -1 or 1; 0 for nothing.
 int Launcher::value_step() {
-    if (!nav_selected() || rebinding_ >= 0) return 0;
+    if (!nav_selected() || rebinding_ >= 0 || g_asking) return 0;
     if (ImGui::GetFrameCount() == entered_page_frame_) return 0;  // the Right that came into the page, not a change
     const auto held = [](ImGuiKey key) { return ImGui::IsKeyDown(key); };
     const bool left = held(ImGuiKey_LeftArrow) || held(ImGuiKey_GamepadDpadLeft);
@@ -2174,13 +2403,24 @@ void Launcher::number(const char* key, float def, float minimum, float maximum, 
     }
 }
 
-// The internal resolution that fills the screen: the game draws 544 lines.
-std::string Launcher::auto_scale() const {
+// What Enhanced sets: the resolution that fills the screen (the game draws 544 lines), but on an integrated chip 2x at most
+// and the world reduced -- on an Intel Core Ultra's (2 Jan 2027) 2x with the full world made 32 fps, reduced 59.
+std::string Launcher::enhanced_value(const StyleValue& value, bool integrated) const {
+    if (!std::strcmp(value.enhanced, "card")) return integrated ? "0" : "1";
+    if (std::strcmp(value.enhanced, "auto")) return value.enhanced;
     int lines = 1080;
     SDL_Rect bounds;
     const SDL_DisplayID display = window_ ? SDL_GetDisplayForWindow(window_) : SDL_GetPrimaryDisplay();
     if (display && SDL_GetDisplayBounds(display, &bounds)) lines = bounds.h;
-    return std::to_string(std::clamp(static_cast<int>(std::ceil(lines / 544.0 - 0.05)), 1, 6));
+    return std::to_string(std::clamp(static_cast<int>(std::ceil(lines / 544.0 - 0.05)), 1, integrated ? 2 : 6));
+}
+
+bool Launcher::integrated_card() const {
+#ifdef ABYSS_LAUNCHER_IN_GAME
+    return std::getenv("ABYSS_CARD_INTEGRATED") != nullptr;   // (the launcher's word: start_game)
+#else
+    return card_.integrated;
+#endif
 }
 
 int Launcher::style() const {
@@ -2189,12 +2429,11 @@ int Launcher::style() const {
     for (const StyleValue& value : kStyleValues) {
         const std::string text_now = setting(value.key, value.runtime);
         const double now = std::atof(text_now.c_str());
-        const std::string wanted_enhanced = std::strcmp(value.enhanced, "auto") ? value.enhanced : auto_scale();
         const auto same = [&](const std::string& wanted) {
             return text_now == wanted || (std::isdigit(static_cast<unsigned char>(wanted[0])) && std::fabs(now - std::atof(wanted.c_str())) < 0.001);
         };
         original = original && same(value.original);
-        enhanced = enhanced && same(wanted_enhanced);
+        enhanced = enhanced && (same(enhanced_value(value, integrated_card())) || same(enhanced_value(value, false)));   // (what 0.1.3 set on every card too)
     }
     return original ? kStyleOriginal : enhanced ? kStyleEnhanced : kStyleCustom;
 }
@@ -2203,8 +2442,7 @@ void Launcher::apply_style(int chosen) {
     settings_set_int("launcher_style_custom", chosen == kStyleCustom);
     if (chosen != kStyleCustom) {
         for (const StyleValue& value : kStyleValues) {
-            const char* wanted = chosen == kStyleOriginal ? value.original : value.enhanced;
-            settings_set_str(value.key, std::strcmp(wanted, "auto") ? wanted : auto_scale().c_str());
+            settings_set_str(value.key, chosen == kStyleOriginal ? value.original : enhanced_value(value, integrated_card()).c_str());
         }
     }
     settings_save();
@@ -2220,6 +2458,63 @@ void Launcher::style_row() {
     if (segmented("style", t.style_names, 3, &current, nullptr, 400)) apply_style(current);
 }
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+void Launcher::read_saves() {
+    backups_ = saves_backup::list(data_directory_);
+    saves_newest_ = saves_backup::newest_file(saves_in_use());
+}
+
+bool Launcher::button_row(const char* heading, const char* detail, const char* label, const char* id) {
+    row(heading, detail);
+    const float width = measure(body_bold_, px(18), label).x + px(28);
+    const bool pressed = small_button(label, ImVec2(origin_.x + panel_width_ - width, origin_.y + cursor_ + px(8)), id);
+    cursor_ += px(58) + row_extra_;
+    row_extra_ = 0;
+    list_->AddLine(ImVec2(origin_.x, origin_.y + cursor_ - px(6)), ImVec2(origin_.x + panel_width_, origin_.y + cursor_ - px(6)), fade(IM_COL32(255, 255, 255, 16)));
+    return pressed;
+}
+
+void Launcher::saves_rows() {
+    const auto date = [](fs::file_time_type time) {
+        const std::time_t when = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(time - fs::file_time_type::clock::now()));
+        char text[32] = {};
+        if (const std::tm* local = std::localtime(&when)) std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", local);
+        return std::string(text);
+    };
+    const auto done = [](const char* format, int number) {
+        char line[96];
+        std::snprintf(line, sizeof(line), format, number);
+        return std::string(line);
+    };
+    const char* failed = in_language("It could not be copied: close what uses the saves and try again", "Copia non riuscita: chiudi chi usa i salvataggi e riprova",
+                                     "Não foi possível copiar: feche o que usa os saves e tente de novo", "No se pudo copiar: cierra lo que usa las partidas y prueba otra vez");
+    if (saves_newest_ != fs::file_time_type::min()) {
+        const std::string last = in_language("Last save: ", "Ultimo salvataggio: ", "Último save: ", "Última partida guardada: ") + date(saves_newest_);
+        if (button_row(in_language("Back up the saves", "Copia dei salvataggi", "Cópia dos saves", "Copia de las partidas"),
+                       saves_line_.empty() ? last.c_str() : saves_line_.c_str(), in_language("Back up", "Copia", "Copiar", "Copiar"), "##saves_copy")) {
+            const int made = saves_backup::make(data_directory_, saves_in_use());
+            saves_line_ = made ? done(in_language("Backup %d made", "Copia %d fatta", "Cópia %d feita", "Copia %d hecha"), made) : failed;
+            restore_line_.clear();
+            read_saves();
+        }
+    }
+    if (backups_.empty()) return;
+    row(in_language("Restore a backup", "Ripristina una copia", "Restaurar uma cópia", "Restaurar una copia"),
+        !restore_line_.empty() ? restore_line_.c_str() : in_language("The current ones become a backup", "Quelli attuali diventano una copia", "Os atuais viram uma cópia", "Las actuales pasan a ser una copia"));
+    std::vector<std::string> labels = {in_language("Choose", "Scegli", "Escolher", "Elegir")};
+    for (const saves_backup::Backup& backup : backups_) labels.push_back(std::to_string(backup.number) + " \xC2\xB7 " + date(backup.newest));
+    std::vector<const char*> items;
+    for (const std::string& label : labels) items.push_back(label.c_str());
+    int chosen = 0;
+    if (combo("##saves_restore", items.data(), static_cast<int>(items.size()), &chosen) && chosen > 0) {
+        const int number = backups_[chosen - 1].number;
+        restore_line_ = saves_backup::restore(data_directory_, saves_directory(), number) ? done(in_language("Backup %d restored", "Copia %d ripristinata", "Cópia %d restaurada", "Copia %d restaurada"), number) : failed;
+        saves_line_.clear();
+        read_saves();
+    }
+}
+#endif
+
 // --- pages ---
 
 void Launcher::page_play() {
@@ -2230,16 +2525,22 @@ void Launcher::page_play() {
         return;
     }
     const bool ready = game_ready_ && program_ready_;
-    title(ready ? t.ready_title : t.setup_title);
-    lead(ready ? t.ready_lead : t.setup_lead);
+    const bool compile_only = tools_ready_ && game_ready_ && !ready && !change_copy_;   // an update: why the player waits
+    title(ready ? t.ready_title : compile_only ? t.compile_title : t.setup_title);
+    lead(ready ? t.ready_lead : compile_only ? t.compile_only : t.setup_lead);
     std::string detail = "Uncharted: Golden Abyss \xC2\xB7 " + title_id_;
     if (!game_version_.empty()) detail += " \xC2\xB7 " + game_version_;
     if (tools_ready_ && (!ready || change_copy_)) {   // a release: the launcher makes the game itself
-        if (game_ready_ && !change_copy_ && status(true, t.game_ok, detail.c_str(), t.change_copy, "##game")) {
+        if (compile_only && !setup_running_ && status(true, t.copy, detail.c_str(), t.change_copy, "##game")) {
             change_copy_ = true;
             chosen_copy_.clear();
         }
         setup_rows();
+        if (outdated_ && !change_copy_ && !setup_running_) {   // compiling failed or was cancelled: never without a game
+            cursor_ += px(6);
+            if (small_button(t.play_outdated, ImVec2(origin_.x, origin_.y + cursor_), "##outdated")) play_ = true;
+            cursor_ += px(48);
+        }
         if (change_copy_ && !setup_running_) {   // back to the game as it is
             cursor_ += px(6);
             if (small_button(t.cancel, ImVec2(origin_.x, origin_.y + cursor_), "##keepcopy")) { change_copy_ = false; chosen_copy_.clear(); }
@@ -2253,6 +2554,17 @@ void Launcher::page_play() {
         chosen_copy_.clear();
     }
     if (!program_ready_) status(false, t.program_missing, t.program_missing_detail, nullptr, "##program", true);
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (!card_.name.empty()) {
+        std::string line = card_.name;
+        if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window_))) {
+            char screen[64];
+            std::snprintf(screen, sizeof(screen), " \xC2\xB7 %dx%d \xC2\xB7 %.0f Hz", mode->w, mode->h, mode->refresh_rate);
+            line += screen;
+        }
+        status(true, in_language("Your PC", "Il tuo PC", "Seu PC", "Tu PC"), line.c_str(), nullptr, "##pc");
+    }
+#endif
     status(pad_connected_, pad_connected_ ? t.pad_on : t.pad_off, pad_connected_ ? t.pad_on_detail : t.pad_off_detail, nullptr, "##pad");
     const int current = style();
     const std::string heading = std::string(t.style) + ": " + t.style_names[current];
@@ -2288,9 +2600,13 @@ void Launcher::page_settings() {
             settings_save();
             changed("render_scale");
         }
+        row(t.world, t.world_detail);
+        choice("full_res_world", "1", off_on, t.world_names, 2);
         const char* rate_values[] = {"30", "60"};
         row(t.frame_rate, t.frame_rate_detail);
         choice("frame_rate", "30", rate_values, rate_values, 2);
+        row(t.quick_60, t.quick_60_detail);
+        choice("quick_60", "0", off_on, t.quick_60_names, 2);
         const char* filter_values[] = {"1", "4", "8", "16"};
         const char* filter_labels[] = {"1x", "4x", "8x", "16x"};
         row(t.anisotropy, nullptr);
@@ -2315,6 +2631,8 @@ void Launcher::page_settings() {
         const char* osd_values[] = {"0", "1", "2"};
         row(t.osd, t.osd_detail, 330);
         choice("osd", "0", osd_values, t.osd_names, 3, nullptr, 330);
+        row(t.tips, t.tips_detail);
+        choice("tips", "1", off_on, no_yes, 2);
         const char* language_values[] = {"auto", "it", "en", "pt", "es"};
         row(t.language, nullptr, 420);
         choice("launcher_language", "auto", language_values, t.language_names, 5, nullptr, 420);
@@ -2344,9 +2662,16 @@ void Launcher::page_settings() {
                 settings_save();
             }
         }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        saves_rows();   // (not in the game's menu: the game has its saves open)
+#endif
     } else {
         row(t.volume, nullptr);
         number("volume", 1.0f, 0, 1, "%.2f");
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        row(in_language("Launcher music", "Musica del launcher", "Música do launcher", "Música del launcher"), nullptr);
+        number("launcher_music", 70, 0, 100, "%.0f");
+#endif
     }
 }
 
@@ -2384,12 +2709,7 @@ void Launcher::page_controls() {
         }
         cursor_ += line * 8 + px(10);
         if (rebinding_ >= 0) text(body_bold_, px(18), ImVec2(origin_.x + px(200), origin_.y + cursor_ + px(6)), kAmber, t.press_key);
-        if (small_button(t.default_keys, ImVec2(origin_.x, origin_.y + cursor_), "##defaults")) {
-            for (const Bind& bind : kBinds) settings_set_str(bind.key, bind.def);
-            for (const MouseBind& bind : kMouseBinds) settings_set_str(bind.key, bind.def);
-            settings_save();
-            rebinding_ = -1;
-        }
+        if (small_button(t.default_keys, ImVec2(origin_.x, origin_.y + cursor_), "##defaults")) ask(Ask::kKeys);
         cursor_ += px(44);
     } else if (controls_tab_ == 1) {
         const char* mode_values[] = {"auto", "pad", "kbm"};
@@ -2441,6 +2761,8 @@ void Launcher::page_controls() {
         choice("shoulder_buttons", "triggers", shoulder_values, t.shoulder_names, 2);
         row(t.gyro, t.gyro_detail);
         choice("gyro", "1", off_on, no_yes, 2);
+        row(t.quick_camera, t.quick_camera_detail);
+        choice("quick_camera", "0", off_on, t.quick_camera_names, 2);
         row(t.touch_speed, t.touch_speed_detail);
         number("touch_cursor_speed", 1.0f, 0.3f, 3.0f, "%.2f");
         const char* layout_values[] = {"0", "1", "2"};
@@ -2886,21 +3208,78 @@ void Launcher::how_page(float now) {
 // About's row: looking, up to date, or the new version with its page (nothing when the check is off or failed).
 void Launcher::update_row() {
     const Texts& t = T();
-    int state;
+    int state, download;
     std::string version, url;
     {
         std::lock_guard<std::mutex> lock(updates_.mutex);
-        state = updates_.state, version = updates_.version, url = updates_.url;
+        state = updates_.state, download = updates_.download, version = updates_.version, url = updates_.url;
     }
     if (state == 3 || !settings_int("check_updates", 1)) return;
     if (state == 2) {
         char found[96];
         std::snprintf(found, sizeof(found), t.update_found, version.c_str());
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (self_update() && download != 3) {   // the notice's page: the download, its progress, Install
+            if (status(false, found, in_language("Downloads and checks the installer; you start it", "Scarica e verifica l'installer; lo avvii tu", "Baixa e verifica o instalador; você o inicia", "Descarga y comprueba el instalador; lo inicias tú"),
+                       in_language("Update", "Aggiorna", "Atualizar", "Actualizar"), "##update")) {
+                update_prompt_ = true;
+                page_ = Page::kPlay;
+                menu_cursor_ = 0;
+                page_since_ = static_cast<float>(ImGui::GetTime());
+            }
+            return;
+        }
+#endif
         if (status(false, found, t.update_sub, t.update_open, "##update")) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     } else {
         status(true, state == 0 ? t.checking : t.up_to_date, "", nullptr, "##uptodate");
     }
 }
+
+#ifndef ABYSS_LAUNCHER_IN_GAME
+// Made by the installer: its uninstaller is beside the program.
+bool Launcher::installed_copy() const {
+    return install_kind() == "Installer";
+}
+
+// Whether the launcher downloads and starts the update itself: an installed copy of a signed program, and a release with its
+// installer and SHA256SUMS. The others go to the release's page.
+bool Launcher::self_update() {
+    if (!installed_copy()) return false;
+    std::lock_guard<std::mutex> lock(updates_.mutex);
+    return updates_.can_install && !updates_.setup_url.empty() && !updates_.sums_url.empty();
+}
+
+void Launcher::start_update_download() {
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        if (updates_.download == 1) return;
+        updates_.download = 1;
+        updates_.received = updates_.size = 0;
+    }
+    if (download_thread_.joinable()) download_thread_.join();   // (an earlier one, finished)
+    download_thread_ = std::thread(download_update, &updates_);
+}
+
+// Install pressed: the installer, which waited in %TEMP%, is checked again and started, and the launcher closes, so that it
+// can replace the program's files. Should Windows refuse to start it, Explorer shows it instead.
+void Launcher::install_update() {
+    fs::path setup;
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        setup = updates_.setup_file;
+        if (!update::same_publisher(setup, program_file())) {
+            updates_.download = 3;
+            return;
+        }
+    }
+    if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", setup.c_str(), nullptr, setup.parent_path().c_str(), SW_SHOWNORMAL)) <= 32) {
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + setup.wstring() + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+    }
+    done_ = true;
+}
+#endif
+
 bool Launcher::update_available() {
     if (!settings_int("check_updates", 1)) return false;
     std::lock_guard<std::mutex> lock(updates_.mutex);
@@ -2927,8 +3306,43 @@ void Launcher::page_update() {
         cursor_ += size.y + px(10);
     }
     cursor_ += px(8);
-    if (big_button(t.update_page, "##update_page", false)) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    lead(t.update_portable_note);
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    int download;
+    uint64_t received, size;
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        download = updates_.download, received = updates_.received, size = updates_.size;
+    }
+    if (download != download_shown_ && !menu_has_focus_) focus_panel_ = true;   // the button pressed is gone: the next one is selected
+    download_shown_ = download;
+    if (download == 1) {
+        std::snprintf(line, sizeof(line), in_language("%.1f of %.1f MB", "%.1f di %.1f MB", "%.1f de %.1f MB", "%.1f de %.1f MB"), received / 1048576.0, size / 1048576.0);
+        status(false, in_language("Downloading the update...", "Scarico l'aggiornamento...", "Baixando a atualização...", "Descargando la actualización..."), size ? line : "", nullptr, "##downloading", true);
+        if (size) {   // the bar under the row
+            const float y = origin_.y + cursor_ - px(14), part = std::min(1.0f, static_cast<float>(received) / static_cast<float>(size));
+            list_->AddRectFilled(ImVec2(origin_.x, y), ImVec2(origin_.x + panel_width_, y + px(4)), fade(IM_COL32(255, 255, 255, 30)));
+            list_->AddRectFilled(ImVec2(origin_.x, y), ImVec2(origin_.x + panel_width_ * part, y + px(4)), fade(kGold));
+        }
+        return;   // (no Later: the download goes on in any case)
+    }
+    if (download == 2) {
+        if (big_button(in_language("INSTALL", "INSTALLA", "INSTALAR", "INSTALAR"), "##update_install", true)) install_requested_ = true;
+        lead(in_language("The launcher closes and the installer opens. Your saves and settings stay.", "Il launcher si chiude e si apre l'installer. Salvataggi e impostazioni restano.",
+                         "O launcher fecha e o instalador abre. Seus saves e configurações ficam.", "El launcher se cierra y se abre el instalador. Tus partidas y ajustes se quedan."));
+    } else if (download != 3 && self_update()) {
+        if (big_button(in_language("UPDATE", "AGGIORNA", "ATUALIZAR", "ACTUALIZAR"), "##update_big", true)) start_update_download();
+    } else
+#endif
+    {
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (download == 3) status(false, in_language("The update could not be downloaded or checked", "Non è stato possibile scaricare o verificare l'aggiornamento", "Não foi possível baixar ou verificar a atualização", "No se pudo descargar o comprobar la actualización"), "", nullptr, "##failed");
+#endif
+        if (big_button(t.update_page, "##update_page", false)) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (!installed_copy())
+#endif
+            lead(t.update_portable_note);
+    }
     if (small_button(t.update_later, ImVec2(origin_.x, origin_.y + cursor_), "##update_later")) {
         update_prompt_ = false;
         page_since_ = static_cast<float>(ImGui::GetTime());
@@ -2947,6 +3361,21 @@ void Launcher::show_log() {
 
 // A new issue with the version, how it was started and, after a crash, the crash in a few lines; the log to attach is
 // shown too. Sending stays with the player, signed in on GitHub.
+std::string Launcher::install_kind() const {
+    if (const char* told = std::getenv("ABYSS_INSTALL_KIND")) return told;
+    if (std::getenv("RECOMPLAUNCHER") || std::getenv("ABYSS_LAUNCHER_PLAY")) return "RecompLauncher";
+    std::error_code error;
+    return !fs::exists(exe_directory_ / "portable.txt", error) && fs::exists(exe_directory_ / "unins000.exe", error) ? "Installer" : "Portable zip";
+}
+
+std::string Launcher::card_name() const {
+    if (const char* told = std::getenv("ABYSS_CARD_NAME")) return told;
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (!card_.name.empty()) return card_.name;
+#endif
+    return graphics_card();
+}
+
 void Launcher::report_problem() {
     const auto encode = [](const std::string& text) {
         std::string encoded;
@@ -2957,12 +3386,16 @@ void Launcher::report_problem() {
         }
         return encoded;
     };
-    std::string body = std::string("abyssport ") + ABYSS_VERSION + (std::getenv("ABYSS_LAUNCHER_PLAY") ? ", from RecompLauncher" : "") +
-                       "\n\nWhat happened:\n\n\nPlease attach " + (crash_ready_ ? "abyss-crash-report.zip" : "abyss.log") +
-                       " (the folder has just opened).\n";
-    if (!crash_summary_.empty()) body += "\nThe crash:\n```\n" + crash_summary_ + "```\n";
-    const std::string url = "https://github.com/SickSartori/abyssport/issues/new?body=" + encode(body) +
-                            (crash_ready_ ? "&title=" + encode("The game crashed") : std::string());
+    // How it was installed, Windows and the graphics card (the launcher's word for them in the game's menu: start_game).
+    OSVERSIONINFOW windows = {sizeof(windows)};
+    if (const auto read = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))) read(&windows);
+    const std::string system = install_kind() + ", Windows " + std::to_string(windows.dwMajorVersion) + "." + std::to_string(windows.dwMinorVersion) + "." +
+                               std::to_string(windows.dwBuildNumber) + ", " + card_name();
+    // The form (.github/ISSUE_TEMPLATE/bug_report.yml) takes its fields from the address; the player writes what happened,
+    // adds the file that is shown and sends it, signed in on GitHub.
+    std::string url = "https://github.com/SickSartori/abyssport/issues/new?template=bug_report.yml&version=" ABYSS_VERSION "&copy=" + (game_ready_ || in_game_ ? encode(title_id_) : std::string()) + "&system=" + encode(system);
+    if (crash_ready_) url += "&title=" + encode("The game crashed");
+    if (!crash_summary_.empty()) url += "&what=" + encode("\n\nThe crash:\n```\n" + crash_summary_ + "```\n");
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     show_log();
 }
@@ -3079,6 +3512,7 @@ void Launcher::frame(float now, float dt) {
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
     list_ = ImGui::GetWindowDrawList();
     const float since = now - start_time_;
+    ask_keys();
     header(since);
     const char* labels[] = {t.play, t.settings, t.controls, t.about, t.quit};
     const Page targets[] = {Page::kPlay, Page::kSettings, Page::kControls, Page::kAbout, Page::kQuit};
@@ -3088,6 +3522,7 @@ void Launcher::frame(float now, float dt) {
     g_alpha = 1;
     ImGui::End();
     after_frame(now);
+    ask_dialog();
 }
 
 // The game's logo (from the player's copy) or its name, and the port's tag under it.
@@ -3163,7 +3598,7 @@ void Launcher::panel(float now) {
     // Scrolling: the wheel over the column, and a newly selected row brought into sight.
     const float overflow = std::max(0.0f, top + cursor_ + px(24) - view_bottom_);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    if (mouse.x >= panel_x && mouse.y < view_bottom_ && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+    if (!g_asking && mouse.x >= panel_x && mouse.y < view_bottom_ && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         scroll_target_ -= ImGui::GetIO().MouseWheel * px(90);
     }
     const ImGuiID nav_id = ImGui::GetCurrentContext()->NavId;
@@ -3229,6 +3664,7 @@ void Launcher::after_frame(float now) {
     // first Prepare) the launcher as usual.
     static const bool play_when_ready = std::getenv("ABYSS_LAUNCHER_PLAY") != nullptr;
     if (play_when_ready && ready && !setup_thread_.joinable()) play_ = done_ = true;
+    if (g_asking) return;
     if (ready && rebinding_ < 0 && ImGui::IsKeyPressed(ImGuiKey_GamepadStart)) play_ = true;  // Start plays from any page
     if (rebinding_ < 0 && cancel_frame_ != ImGui::GetFrameCount() && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight))) {
         if (!menu_has_focus_) {
@@ -3240,6 +3676,126 @@ void Launcher::after_frame(float now) {
         }
     }
     leave_page_on_left();
+}
+
+void Launcher::ask(Ask what) {
+    ask_ = what;
+    ask_yes_ = false;
+    ask_frame_ = ImGui::GetFrameCount();
+    ask_since_ = static_cast<float>(ImGui::GetTime());
+    rebinding_ = -1;
+}
+
+// The game crashed: said at once, over the page. Not to a script, nor where Play presses itself (after_frame).
+void Launcher::crash_notice() {
+    for (const char* script : {"ABYSS_LAUNCHER_SHOT", "ABYSS_LAUNCHER_AUTOPLAY", "ABYSS_LAUNCHER_PLAY", "ABYSS_LAUNCHER_PREPARE"}) {
+        if (std::getenv(script)) return;
+    }
+    if (crash_ready_ && !done_) ask(Ask::kCrash);
+}
+
+// At the start of a frame: whether what is under the question takes any input (g_asking).
+void Launcher::ask_keys() {
+    bool held = false;
+    for (const ImGuiKey key : {ImGuiKey_Escape, ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight}) held = held || ImGui::IsKeyDown(key);
+    g_asking = ask_ != Ask::kNone || (g_asking && held);
+}
+
+// The question, in the middle of the screen; Cancel (Close) is the one selected first. Left and right choose, Enter or the
+// confirm button presses, Esc or the back button cancels.
+void Launcher::ask_dialog() {
+    if (ask_ == Ask::kNone) return;
+    const Texts& t = T();
+    const char* lost = in_language("Progress since the last save will be lost.", "I progressi dall'ultimo salvataggio andranno persi.",
+                                   "O progresso desde o último salvamento será perdido.", "Se perderá el progreso desde el último guardado.");
+    const char *heading, *detail = in_game_ ? lost : nullptr, *yes = t.quit, *no = in_language("CANCEL", "ANNULLA", "CANCELAR", "CANCELAR");
+    if (ask_ == Ask::kLauncher) {
+        heading = in_language("BACK TO THE LAUNCHER?", "TORNARE AL LAUNCHER?", "VOLTAR AO LAUNCHER?", "¿VOLVER AL LAUNCHER?");
+        yes = in_language("GO BACK", "TORNA", "VOLTAR", "VOLVER");
+    } else if (ask_ == Ask::kKeys) {
+        heading = in_language("RESET THE KEYS?", "RIPRISTINARE I TASTI?", "RESTAURAR AS TECLAS?", "¿RESTABLECER LAS TECLAS?");
+        detail = in_language("The ones you chose, for the mouse too, will be lost.", "Quelli che hai scelto, anche del mouse, andranno persi.",
+                             "As que você escolheu, também do mouse, serão perdidas.", "Se perderán las que elegiste, también las del ratón.");
+        yes = in_language("RESET", "RIPRISTINA", "RESTAURAR", "RESTABLECER");
+    } else if (ask_ == Ask::kCrash) {
+        heading = in_language("THE GAME CRASHED", "IL GIOCO È ANDATO IN CRASH", "O JOGO FECHOU COM ERRO", "EL JUEGO SE CERRÓ POR UN ERROR");
+        detail = in_language("Report opens GitHub and the folder with abyss-crash-report.zip, to attach. Nothing is sent by itself.",
+                             "Segnala apre GitHub e la cartella con abyss-crash-report.zip, da allegare. Niente viene inviato da solo.",
+                             "Relatar abre o GitHub e a pasta com abyss-crash-report.zip, para anexar. Nada é enviado sozinho.",
+                             "Informar abre GitHub y la carpeta con abyss-crash-report.zip, para adjuntarlo. Nada se envía solo.");
+        yes = in_language("REPORT", "SEGNALA", "RELATAR", "INFORMAR");
+        no = in_language("CLOSE", "CHIUDI", "FECHAR", "CERRAR");
+    } else {
+        heading = in_game_ ? in_language("QUIT THE GAME?", "USCIRE DAL GIOCO?", "SAIR DO JOGO?", "¿SALIR DEL JUEGO?")
+                           : in_language("QUIT ABYSSPORT?", "USCIRE DA ABYSSPORT?", "SAIR DO ABYSSPORT?", "¿SALIR DE ABYSSPORT?");
+        std::lock_guard<std::mutex> lock(setup_lock_);
+        if (setup_running_) detail = in_language("The game is still being prepared: it will stop.", "Il gioco si sta ancora preparando: si fermerà.",
+                                                 "O jogo ainda está sendo preparado: vai parar.", "El juego aún se está preparando: se detendrá.");
+    }
+    const ImVec2 screen(static_cast<float>(width_), static_cast<float>(height_));
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(screen);   // the whole screen: the mouse reaches nothing under it
+    ImGui::Begin("##ask", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                       ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);   // (the page keeps its selection)
+    list_ = ImGui::GetWindowDrawList();
+    g_alpha = ease_out((static_cast<float>(ImGui::GetTime()) - ask_since_) / 0.2f);
+    list_->AddRectFilled(ImVec2(0, 0), screen, fade(IM_COL32(6, 4, 2, 190)));
+    const float pad = px(40), width = px(660), inner = width - 2 * pad, button_h = px(50);
+    const float detail_h = detail ? measure(body_, px(21), detail, inner).y + px(14) : 0;
+    const float height = pad + px(52) + detail_h + px(20) + button_h + pad;
+    const ImVec2 a((screen.x - width) / 2, (screen.y - height) / 2), b(a.x + width, a.y + height);
+    list_->AddRectFilled(a, b, fade(IM_COL32(20, 17, 13, 252)));
+    list_->AddRect(a, b, fade(IM_COL32(255, 255, 255, 28)), 0, 0, px(1));
+    list_->AddRectFilled(a, ImVec2(b.x, a.y + px(3)), fade(kGold));
+    text(black_, px(40), ImVec2(a.x + pad, a.y + pad - px(6)), kInk, heading);
+    if (detail) text(body_, px(21), ImVec2(a.x + pad, a.y + pad + px(52)), kDim, detail, inner);
+
+    int pressed = -1;
+    const char* labels[] = {no, yes};
+    ImVec2 c(a.x + pad, b.y - pad - button_h);
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 size = measure(black_, px(24), labels[i]), d(c.x + size.x + px(56), c.y + button_h);
+        ImGui::SetCursorScreenPos(c);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##answer", ImVec2(d.x - c.x, button_h))) pressed = i;
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            const ImVec2 moved = ImGui::GetIO().MouseDelta;
+            if (moved.x != 0 || moved.y != 0) ask_yes_ = i == 1;
+        }
+        const float on = anim(ImGui::GetID("##on"), ask_yes_ == (i == 1), 16);
+        ImGui::PopID();
+        list_->AddRectFilled(c, d, fade(mix(IM_COL32(255, 255, 255, 24), kGold, on)), px(8));
+        list_->AddRect(c, d, fade(mix(IM_COL32(255, 255, 255, 40), IM_COL32_WHITE, on)), px(8), 0, px(1.5f));
+        text(black_, px(24), ImVec2(c.x + px(28), c.y + (button_h - size.y) / 2), mix(kInk, IM_COL32(18, 14, 6, 255), on), labels[i]);
+        c.x = d.x + px(16);
+    }
+    if (ImGui::GetFrameCount() != ask_frame_) {   // not the key that opened it; no repeats, a held Enter would answer too
+        const auto key = [](std::initializer_list<ImGuiKey> keys) { return std::any_of(keys.begin(), keys.end(), [](ImGuiKey k) { return ImGui::IsKeyPressed(k, false); }); };
+        if (key({ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft})) ask_yes_ = false;
+        if (key({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight})) ask_yes_ = true;
+        if (key({ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_GamepadFaceDown})) pressed = ask_yes_ ? 1 : 0;
+        if (key({ImGuiKey_Escape, ImGuiKey_GamepadFaceRight})) pressed = 0;
+    }
+    g_alpha = 1;
+    ImGui::End();
+    if (pressed < 0) return;
+    const Ask what = std::exchange(ask_, Ask::kNone);
+    g_asking = true;   // until the key is let go (ask_keys)
+    if (pressed == 0) return;
+    if (what == Ask::kLauncher) {
+        leave_ = true;
+    } else if (what == Ask::kKeys) {
+        for (const Bind& bind : kBinds) settings_set_str(bind.key, bind.def);
+        for (const MouseBind& bind : kMouseBinds) settings_set_str(bind.key, bind.def);
+        settings_save();
+    } else if (what == Ask::kCrash) {
+        report_problem();
+    } else if (in_game_) {   // (take_leave closes the game alone, take_exit the launcher as well)
+        (std::getenv("ABYSS_LAUNCHER") ? exit_ : leave_) = true;
+    } else {
+        done_ = true;
+    }
 }
 
 // The page's widgets give the keys back to the menu on the left.
@@ -3276,14 +3832,12 @@ void Launcher::side_menu(float now, float since, const char* const* labels, cons
         }
     };
     const auto act = [&](int i) {
-        if (in_game_ && targets[i] == Page::kExit) {
-            exit_ = true;
-        } else if (in_game_ && targets[i] == Page::kQuit) {
-            leave_ = true;
+        if (in_game_ && targets[i] == Page::kQuit && count == 5) {   // (started by the launcher: back to it, and kExit after it)
+            ask(Ask::kLauncher);
         } else if (in_game_ && targets[i] == Page::kPlay) {
             resume_ = true;
-        } else if (targets[i] == Page::kQuit) {
-            done_ = true;
+        } else if (action_only(i)) {
+            ask(Ask::kQuit);
         } else if (targets[i] == Page::kPlay && ready) {
             play_ = true;
         } else {
@@ -3391,7 +3945,7 @@ void Launcher::bottom_bar(float since) {
         text(body_bold_, px(18), ImVec2(x, text_y), kInk, value);
         x += measure(body_bold_, px(18), value).x + px(28);
     };
-    field(t.bar_game, game_ready_ ? t.bar_game_ok : t.bar_game_none);
+    field(t.bar_game, game_ready_ && program_ready_ ? t.bar_game_ok : t.bar_game_none);
     field(t.bar_pad, pad_connected_ ? t.bar_pad_on : t.bar_pad_off);
     field(t.bar_version, ABYSS_VERSION);
     // Over the bar, bottom left, apart from its fields: rounded buttons to the report and the support.
@@ -3404,7 +3958,7 @@ void Launcher::bottom_bar(float since) {
     // Pills with a soft shadow that rise a little under the mouse: glass (`fill` 0) or solid in `fill`.
     const auto button = [&](float width, ImU32 fill) {
         BarButton b{ImVec2(button_x, button_y), false, false};
-        b.hover = ImGui::IsMouseHoveringRect(b.at, ImVec2(button_x + width, button_y + px(36)));
+        b.hover = !g_asking && ImGui::IsMouseHoveringRect(b.at, ImVec2(button_x + width, button_y + px(36)));
         if (b.hover) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             b.at.y -= px(2);
@@ -3527,6 +4081,7 @@ void Launcher::init_in_game(SDL_GPUDevice* device, void (*apply)(const char* key
     game_directory_ = fs::current_path();  // the game runs in its own folder
     find_data_directory();                 // (the launcher's ABYSS_DATA_DIR; none: the game's folder, as before)
     game_ready_ = program_ready_ = true;
+    if (const char* copy = std::getenv("ABYSS_COPY")) title_id_ = copy;
     load_fonts();
     load_art();
 }
@@ -3538,6 +4093,8 @@ void Launcher::open_in_game() {
     focus_panel_ = false;
     rebinding_ = -1;
     resume_ = leave_ = exit_ = false;
+    ask_ = Ask::kNone;
+    g_asking = false;
     start_armed_ = false;
     start_time_ = page_since_ = opened_at_ = static_cast<float>(ImGui::GetTime());
     // For scripts (the overlay's headless dump), as the launcher's shots: ABYSS_LAUNCHER_PAGE=1..2, ABYSS_LAUNCHER_TAB=n.
@@ -3586,6 +4143,7 @@ void Launcher::frame_in_game(int width, int height) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
     list_ = ImGui::GetWindowDrawList();
+    ask_keys();
     header(since * 2);  // the launcher's entrance, twice as quick
     // started by the launcher: back to it, or quit the game and the launcher both; started alone: quit
     const bool launched = std::getenv("ABYSS_LAUNCHER") != nullptr;
@@ -3597,8 +4155,9 @@ void Launcher::frame_in_game(int width, int height) {
     g_alpha = 1;
     ImGui::End();
 
+    ask_dialog();
     // Back: from the page to the menu, then to Resume's page, then to the game. Start resumes from anywhere.
-    if (rebinding_ < 0 && cancel_frame_ != ImGui::GetFrameCount()) {
+    if (!g_asking && rebinding_ < 0 && cancel_frame_ != ImGui::GetFrameCount()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
             if (!menu_has_focus_) {
                 back_to_menu();
@@ -3655,6 +4214,10 @@ int Launcher::run() {
         return 1;
     }
 #ifndef ABYSS_LAUNCHER_IN_GAME
+    if (done_) {   // (only_one)
+        SDL_Quit();
+        return prepare_auto_ ? 1 : 0;
+    }
     if (settings_int("check_updates", 1) && !std::getenv("RECOMPLAUNCHER") && !std::getenv("ABYSS_LAUNCHER_PLAY")) {   // (off, or RecompLauncher's own updates: nothing is asked)
         updates_.state = 0;
         update_thread_ = std::thread(check_for_updates, &updates_);
@@ -3667,14 +4230,22 @@ int Launcher::run() {
         chosen_copy_.assign(prepare, std::strchr(prepare, '|'));
         chosen_pup_ = std::strchr(prepare, '|') + 1;
         start_setup();
-        prepare_auto_ = true;
+        prepare_auto_ = !shot;
+    } else if (outdated_ && !shot) {
+        start_setup();   // (once a start: after a failure or Cancel the page offers it again, or the old program)
     }
     if (const char* item = std::getenv("ABYSS_LAUNCHER_HOW")) {  // a scene of "how to play", held, 1.6 s into its loop at the shot
         how_item_ = std::clamp(std::atoi(item), 0, 8);
         how_hold_until_ = 1e9f;
         how_since_ = 0.8f;
     }
+    crash_notice();
+    if (const char* what = std::getenv("ABYSS_LAUNCHER_ASK"); what && shot) ask(static_cast<Ask>(std::clamp(std::atoi(what), 1, 4)));
     if (const char* device = std::getenv("ABYSS_LAUNCHER_DEVICE")) how_device_ = std::clamp(std::atoi(device), 0, 2);   // (0 keyboard and mouse, 1 DualSense, 2 Xbox)
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    const char* volume = std::getenv("RECOMP_VOLUME");   // (a test's 0 silences the launcher too)
+    const bool music_on = !shot && !std::getenv("ABYSS_LAUNCHER_PREPARE") && !std::getenv("ABYSS_LAUNCHER_AUTOPLAY") && !std::getenv("ABYSS_LAUNCHER_PLAY") && !(volume && std::atof(volume) <= 0);
+#endif
     SDL_GPUTexture* offscreen = nullptr;
     Uint64 last = SDL_GetPerformanceCounter();
     while (!done_) {
@@ -3691,6 +4262,12 @@ int Launcher::run() {
         if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) SDL_free(pads);
         pad_connected_ = count > 0;
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (music_on) {
+            const bool heard = game_ready_ && !setup_thread_.joinable() && !(SDL_GetWindowFlags(window_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+            music_.update(game_directory_ / "fs" / "app0" / "gamedata.bin", heard ? 0.6f * std::clamp(static_cast<float>(settings_float("launcher_music", 70)), 0.0f, 100.0f) / 100 : 0.0f);
+        }
+#endif
         SDL_GetWindowSizeInPixels(window_, &width_, &height_);
         if (width_ <= 0 || height_ <= 0) {
             SDL_Delay(30);
@@ -3745,9 +4322,13 @@ int Launcher::run() {
             stop();
             return ok ? 0 : 1;
         }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (std::exchange(install_requested_, false)) install_update();
+#endif
         if (play_) {
             play_ = false;
             start_game();
+            crash_notice();
             last = SDL_GetPerformanceCounter();
         }
     }

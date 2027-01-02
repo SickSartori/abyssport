@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work in abyssport
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not attach or link game files, firmware or saves: abyssport never
+        distributes game data. The log and your system details are enough.
+  - type: input
+    id: version
+    attributes:
+      label: abyssport version
+      description: Shown on the launcher's About page.
+      placeholder: "0.1.4"
+    validations:
+      required: true
+  - type: input
+    id: copy
+    attributes:
+      label: Your copy of the game
+      description: Its code, shown on the launcher's Play page.
+      placeholder: "PCSA00029 (USA), PCSF00001 or PCSF00012 (Europe)"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and graphics card
+      description: How you installed abyssport (installer, zip or RecompLauncher), your Windows version and your graphics card.
+      placeholder: "Installer, Windows 11 24H2, NVIDIA GeForce RTX 3060"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you were doing (which chapter, which scene, keyboard or controller) and what went wrong. A screenshot helps with picture problems.
+      placeholder: "Example: in chapter 6, by the waterfall, the water is black. It happens every time."
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: In the launcher, "Report a problem" opens the folder with the right file already selected (so does "Logs" on the About page). Drag it in here. After a crash it is abyss-crash-report.zip.
+    validations:
+      required: true

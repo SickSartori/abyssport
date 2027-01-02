@@ -28,8 +28,8 @@ WHAT YOU NEED
 -------------
 
 - Windows 10 or 11, 64-bit, and a graphics card with Vulkan.
-- Your copy of the game, version 1.00: the PCSA00029 (USA) or PCSF00012
-  (Europe) folder copied off your PS Vita, with its licence
+- Your copy of the game, version 1.00: the PCSA00029 (USA), PCSF00001 or
+  PCSF00012 (Europe) folder copied off your PS Vita, with its licence
   sce_sys\package\work.bin.
 - The PS Vita system update 3.74, PSVUPDAT.PUP, from Sony's page (the
   launcher's "Get it from Sony" opens it).
@@ -62,7 +62,9 @@ Version 0.1.2 and before kept the saves inside the game's folder
 you play this version, the launcher copies them to Documents\abyssport
 \saves and checks the copy; the old ones stay where they were.
 
-To back up your progress, copy the saves folder.
+To back up your progress: the launcher's Settings, Game, Back up. The
+copies are in the saves_backup folder, next to saves, and Restore puts
+one back.
 
 Portable mode: to keep saves and logs next to abyssport.exe instead (a
 USB stick, say), create an empty file named portable.txt in the same
@@ -72,12 +74,16 @@ folder as abyssport.exe before you play.
 UPDATING
 --------
 
-Your saves and the game already made are kept in every case: there is
-no need to prepare the game again, only to compile it (a few minutes;
-the launcher says so).
+Your saves and the game already made are kept in every case. The
+launcher then brings the game to the new version by itself, without your
+copy: seconds, or a few minutes when a version changes how the game's
+code is compiled.
 
-Installer: run the new installer; it installs over the old version and
-removes the files the old version had that this one no longer uses.
+Installer: press Update in the launcher's notice of a new version: it
+downloads the new installer, checks it and, when you press Install,
+starts it. Or run the new installer yourself: it installs over the old
+version and removes the files the old version had that this one no
+longer uses.
 
 Portable zip: the zip holds a folder named after its version
 (abyssport-0.1.3, say). Extract it, then copy what is inside that folder
@@ -97,9 +103,10 @@ What changed in each version: docs\CHANGELOG.md.
 IF SOMETHING GOES WRONG
 -----------------------
 
-- Prepare stops with an error: check that the copy is PCSA00029 or
-  PCSF00012 at version 1.00 with sce_sys\package\work.bin, and that the
-  firmware file is PSVUPDAT.PUP of system update 3.74.
+- Prepare stops with an error: check that the copy is PCSA00029,
+  PCSF00001 or PCSF00012 at version 1.00 with
+  sce_sys\package\work.bin, and that the firmware file is PSVUPDAT.PUP
+  of system update 3.74.
 - The game closes or crashes: the launcher's About page opens the logs
   folder; abyss.log says what happened last, abyss-previous.log the run
   before. After a crash the launcher offers "Report the crash".

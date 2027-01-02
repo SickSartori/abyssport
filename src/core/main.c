@@ -124,11 +124,26 @@ static int nmodules;
 void recomp_register_module(const char *name, GuestFn (*lookup)(uint32_t), const char *(*import_name)(uint32_t), int (*is_arm)(uint32_t)) {
 	if (nmodules < 16) modules[nmodules++] = (Module){name, lookup, import_name, is_arm};
 }
-GuestFn guest_lookup(uint32_t a) {
-	GuestFn f = recomp_lookup(a);
+/* the recompiled function at an address: asked at every indirect call (each virtual one) and every call into Sony's libraries, 8% of the
+ * game's thread in its heaviest views, as the generated code searches 32,000 functions for it. The answers given before, none included,
+ * are in a table: address << 32 | the function's distance from recomp_is_arm (0: none), one word, so that threads cannot tear it. In
+ * front of the generated code's own calls by the linker (--wrap: CMakeLists.txt, build_game.py), so that an update has nothing of the
+ * game to compile again. */
+extern GuestFn __real_recomp_lookup(uint32_t a); extern int recomp_is_arm(uint32_t a);
+static GuestFn lookup_kept(uint32_t a, uint64_t *seen, GuestFn (*search)(uint32_t)) {
+	uint64_t *const s = &seen[(a >> 1 ^ a >> 14) & 8191], e = __atomic_load_n(s, __ATOMIC_RELAXED);
+	if (e >> 32 == a && e) return (int32_t)e ? (GuestFn)((intptr_t)recomp_is_arm + (int32_t)e) : 0;
+	const GuestFn f = search(a); const intptr_t d = f ? (intptr_t)f - (intptr_t)recomp_is_arm : 0;
+	if (d == (int32_t)d) __atomic_store_n(s, (uint64_t)a << 32 | (uint32_t)d, __ATOMIC_RELAXED);
+	return f;
+}
+GuestFn __wrap_recomp_lookup(uint32_t a) { static uint64_t seen[8192]; return lookup_kept(a, seen, __real_recomp_lookup); }
+static GuestFn search_modules(uint32_t a) {
+	GuestFn f = __real_recomp_lookup(a);
 	for (int i = 0; !f && i < nmodules; i++) f = modules[i].lookup(a);
 	return f;
 }
+GuestFn guest_lookup(uint32_t a) { static uint64_t seen[8192]; return lookup_kept(a, seen, search_modules); }
 static const char *import_name_any(uint32_t a) {
 	const char *n = recomp_import_name(a);
 	for (int i = 0; !n && i < nmodules; i++) n = modules[i].import_name(a);
@@ -164,7 +179,7 @@ static int gxm_boundary(const char *n) {
 		"sceGxmBeginSceneEx", "sceGxmEndScene", "sceGxmMidSceneFlush", "sceGxmDisplayQueueAddEntry", "sceGxmDisplayQueueFinish",
 		"sceGxmFinish", "sceGxmNotificationWait", "sceGxmWaitEvent", "sceGxmTransferCopy", "sceGxmTransferDownscale",
 		"sceGxmTransferFill", "sceGxmTransferFinish", "sceGxmSetRegionClip", "sceGxmSetVisibilityBuffer", "sceGxmSetFrontVisibilityTestEnable",
-		"sceGxmSetFrontVisibilityTestIndex", "sceGxmSetFrontVisibilityTestOp", "sceGxmSetFrontDepthBias", 0};
+		"sceGxmSetFrontVisibilityTestIndex", "sceGxmSetFrontVisibilityTestOp", "sceGxmSetFrontDepthBias", "sceGxmInitialize", 0};
 	for (int i = 0; b[i]; i++) if (!strcmp(b[i], n)) return 1;
 	return 0;
 }
@@ -336,7 +351,7 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 		 * guest's (fn_<address> frames, innermost first); the registers say what was called through */
 		fprintf(stderr, "  r0 %#x r1 %#x r2 %#x r3 %#x r4 %#x r5 %#x r6 %#x r7 %#x sp %#x\n",
 		        c->r[0], c->r[1], c->r[2], c->r[3], c->r[4], c->r[5], c->r[6], c->r[7], c->r[13]);
-		plat_backtrace(stderr);
+		plat_backtrace(stderr, 0);
 		{ extern void (*recomp_on_bad_call)(Cpu *, uint32_t); if (recomp_on_bad_call) recomp_on_bad_call(c, addr); }   /* a game's diagnostics (hooks.c) */
 		/* code the analysis missed (reached only through a pointer it never saw built, or the rest of a function it
 		 * cut short, branched to from the part it kept): recorded for analyze.py --seeds, which takes it as a
@@ -437,7 +452,7 @@ void recomp_call_external(Cpu *c, uint32_t addr) {
 			for (int i = 0; i < nd; i++) if (done[i] == name) seen = 1;
 			if (!seen && nd < 32) done[nd++] = name;
 			pthread_mutex_unlock(&host_lock);
-			if (!seen) { fprintf(stderr, "    import %s: first called from\n", name); plat_backtrace(stderr); }
+			if (!seen) { fprintf(stderr, "    import %s: first called from\n", name); plat_backtrace(stderr, 0); }
 		}
 	}
 	uint32_t wv[4]; watch_snap(wv);
@@ -624,12 +639,23 @@ static void *game(void *arg) {
 	exit(0);
 }
 
+/* the game's functions among a crash's frames (platform.h PlatGuestFn): recomp_lookup asked for every address, as it only
+ * goes from the guest's to the host's. Said in the log because abyss.exe is linked on each player's PC, so its offsets
+ * alone say little elsewhere. shortcut: the program's own functions only, a module's (libc.img) stay offsets */
+static void guest_functions(void *const *fn, uint32_t *guest, int n) {
+	for (uint32_t a = 0x81000000u; a < 0x82000000u; a += 2) {
+		const GuestFn g = recomp_lookup(a);
+		if (g) for (int i = 0; i < n; i++) if (fn[i] == (void *)g) guest[i] = a;
+	}
+}
 /* a crash in the native program (recompiled code or the host): the host stack and every guest
  * thread's last system call, then the default action (a core / the debugger) */
 static void on_crash(const char *what, void *addr) {   /* (platform.h: the default action follows) */
-	fprintf(stderr, "\n== crash: %s at host address %p (guest %#llx)\n", what, addr,
-	        (unsigned long long)((uint8_t *)addr - recomp_mem));
-	plat_backtrace(stderr);
+	char thread[32], guest[32] = ""; plat_thread_name(thread, sizeof thread);
+	const uint64_t at = (uint64_t)((uint8_t *)addr - recomp_mem);
+	if (at < 1ull << 32) snprintf(guest, sizeof guest, " (guest %#llx)", (unsigned long long)at);
+	fprintf(stderr, "\n== crash: %s%s%s%s\n", what, guest, *thread ? ", thread " : "", thread);
+	plat_backtrace(stderr, guest_functions);
 	summary_threads();
 }
 static void on_signal(int sig) {   /* a run stopped from outside still reports where it was */

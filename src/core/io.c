@@ -23,6 +23,8 @@
 #include <unistd.h>
 #include "hle.h"
 #include "guestwatch.h"
+#include "achievements.h"
+#include "user_names.h"
 
 /* ---- files: a Vita path "dev:rest" is <RECOMP_FS>/dev/rest on the host (app0: is the game's
  * install folder, ux0:data its data); "/dev/rest" (FIOS's own spelling) the same; a relative path
@@ -153,6 +155,8 @@ static void h_io_open(Cpu *c) {   /* (path, SCE_O_* flags, mode) -> fd */
 	if ((mode & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) && readonly_refused("open for writing", gp, hp)) { RET(sce_err(EROFS)); return; }
 	if (mode == O_RDONLY) addcont_marker(gp, hp);
 	int fd = open(hp, mode, 0644), e = errno;
+	if (fd >= 0 && mode == O_RDONLY && !strncmp(gp, "savedata0:", 10)) achievements_save_read(hp);
+	hide_user_names(hp, strlen(hp));   /* (only printed from here on) */
 	fprintf(stderr, "    open %s -> %s%s (fd %#x)\n", (char *)G(A0), hp, fd < 0 ? " (not found)" : "", fd < 0 ? 0 : (uint32_t)fd + 0x100);
 	RET(fd < 0 ? sce_err(e) : io_guest_fd(fd));
 }

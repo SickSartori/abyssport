@@ -8,6 +8,7 @@
  * runtime/core/hooks.h. Each one is this game's own feature, named for the guest function it hooks.
  */
 #include "hooks.h"
+#include "achievements.h"
 #include "../ui/menunav.h"
 
 /* Uncharted at 60 fps: characters ran in place at the end of a log (Dante on every flat log, Drake now
@@ -62,7 +63,7 @@ void recomp_hook_uc_shake(Cpu *c) {
 void recomp_ihook_uc_debug_menu(Cpu *c, int reg) {
 	static int on = -1;
 	if (on < 0) { const char *e = getenv("RECOMP_DEBUG_MENU"); on = e && *e ? *e != '0' : settings_int("debug_menu", 0) != 0;
-	              if (on) fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); }
+	              if (on) { fprintf(stderr, "uc debug menu: on (IsFinalRelease answers nil)\n"); achievements_casual("debug_menu"); } }
 	if (on && reg == 0) c->r[0] = 0;
 }
 /* Skip the intro: the game object's constructor (1.00: fn_81000f2c) clears its byte +0x1581 at 0x8100120e (strb r6,
@@ -624,8 +625,15 @@ static double view_distance(void) {
  * balances and not otherwise (F9 count windows on the Mac, 2026-10-16: 34 of 34 frames on a beam, 29 of 291 across
  * stepping off, where slot 6 ran once). The game makes no motion call of its own at a beam (no sceMotionReset; its
  * sampling is on from boot), so this is the trigger: each call keeps the tilt section on for a moment -- the mouse
- * or trackpad tilts, a toast says how -- and it lapses a quarter second after the last. */
-void recomp_hook_uc_balance_tick(Cpu *c) { (void)c; extern void window_tilt_tick(int kind); window_tilt_tick(1); }
+ * or trackpad tilts, a toast says how -- and it lapses a quarter second after the last.
+ * Only while there is a balance to keep, the controller's state at +0x80: 3 is the balance itself (fn_81155d4c adds the
+ * tilt to his lean in no other), 2 the way into it. In 1 Drake just walks, by the stick: on chapter 11's log, seen from
+ * its side, left and right are the way along it, and without them down alone turned him around near the end (issue 26). */
+void recomp_hook_uc_balance_tick(Cpu *c) {
+	extern void window_tilt_tick(int kind);
+	const uint32_t state = RD32(c->r[0] + 0x80);
+	window_tilt_tick(state == 2 || state == 3);
+}
 /* ... and the river slide, steered the same way: cMudLugeController (RTTI N6BSGame18cMudLugeControllerE, vtable
  * 0x818c9cd0), the same move-controller base -- its slot 3, fn_811e1016, ran on every frame of a 3218-frame count
  * window down the slide (the canoe's and the balance's slot 3: none) */
@@ -696,7 +704,8 @@ static const char *const kMenuRoots[] = {
 };
 static int uc_menu_root(const char *name) {
 	for (size_t i = 0; i < sizeof kMenuRoots / sizeof *kMenuRoots; i++) {
-		const char *r = kMenuRoots[i]; const size_t n = strlen(r);
+		const char *r = kMenuRoots[i]; if (*r != *name) continue;   /* (every widget's every parent, once a frame) */
+		const size_t n = strlen(r);
 		if (r[n - 1] == '*' ? !strncmp(name, r, n - 1) : !strcmp(name, r)) return 1;
 	}
 	return 0;
@@ -1344,52 +1353,110 @@ static void uc_camera_diag(void) {
 	last_cam = cam;
 	fprintf(stderr, "%s\n", line);
 }
-static float uc_mx, uc_my; static int uc_age;   /* the mouse counts not yet turned (uc_mouse_look adds, uc_look_velocity spends; dropped if no camera takes them within a few frames: a cutscene) */
+void window_mouse_pass(void); int window_glyph_keys(void);
+/* A view that never asks for a look velocity: there the nudge below would be all the mouse did, one slow speed whatever the
+ * sensitivity. After a few frames of motion no camera took, the mouse is window.c's right-stick stand-in, as with F8, until a
+ * camera asks again (uc_look_asked, which that stick brings about in the views the mouse can turn). */
+static int uc_untaken; enum { UC_UNTAKEN = 4 };
+static float uc_tilt, uc_tilt_was;   /* the right stick's deflection past the game's dead zone, 0..1: this frame's and the one before's (uc_mouse_look) */
+static float uc_mx, uc_my; static int uc_age, uc_spent;   /* the mouse counts not yet turned (uc_mouse_look adds, uc_view_update spends; dropped if no camera takes them within a few frames: a cutscene) */
+static int uc_nudged;   /* frames left in which a look message may still be the nudge's (uc_mouse_look): it eases out over ten */
+/* The views the mouse turns (classes of BSCam), by their vtables, and their update (vtable +0x10; s0 the frame's time): it turns the
+ * view by the velocity the look message set (+0x160, radians in a 30th of a second) times the frame's time in 30ths of a second.
+ * The mouse's counts are an angle already, so its velocity is that angle over that time: without the division a frame that took twice
+ * as long turned twice as far for the same counts, and the mouse's speed went up and down with the frame rate (measured 2027-01-01).
+ * cCamSixAxis, the photo camera and the sniper scope (issue 24), keeps its velocity at +0x1d0, in turn speeds (+0x3b4, +0x3b0).
+ * Wrapped from the vtables, at an address no code has (recomp_register_module), not with the pack's HOOKS: those are compiled into
+ * the game, which an update would then have to recompile on the player's PC. */
+#define UC_SIXAXIS   0x818ba6dcu
+#define UC_VIEW_WRAP 0x80fffff0u
+static const struct { uint32_t vtable, update; } uc_views[] = {
+	{UC_SIXAXIS, 0x810501dau}, {0x818ba1dcu, 0x81048f04u} /* cCamManualAim */, {0x818ba454u, 0x8104c686u} /* cCamMelee */, {0x818badc0u, 0x81056e2au} /* cCamTurret */,
+	{0x818bb494u, 0x8105a636u} /* cCamCover */, {0x818bbde8u, 0x8106314eu} /* cCamFollow */, {0x818bc014u, 0x810676d6u} /* cCamLedge */, {0x818bc228u, 0x8106aba8u} /* cCamLedgeManualAim */
+};
+enum { UC_VIEWS = sizeof uc_views / sizeof *uc_views };
+static void uc_wrf(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); WR32(a, w); }
+static float uc_yaw(uint32_t cam) { return atan2f(uc_f32(cam + 0x48), uc_f32(cam + 0x40)); }   /* from its matrix's first row */
+/* a camera was sent a look velocity (at v) this frame: it takes the mouse. Back from the stand-in, the mouse has it from the next
+ * frame; this one's turn, the stick's, would be a jerk of 4 degrees */
+static int uc_look_asked(uint32_t v) {
+	const int back = uc_untaken >= UC_UNTAKEN; uc_untaken = 0;
+	if (back) { WR32(v, 0); WR32(v + 4, 0); }
+	return !back;
+}
+static void uc_view_update(Cpu *c) {
+	extern GuestFn guest_lookup(uint32_t a); extern int display_frame_rate_60(void);
+	const uint32_t cam = c->r[0], vt = RD32(cam); const int six = vt == UC_SIXAXIS; const uint32_t v = cam + (six ? 0x1d0 : 0x160);
+	const float t = c->vfp.f[0] * 30, sx = six ? uc_f32(cam + 0x3b4) : 1, sy = six ? uc_f32(cam + 0x3b0) : 1;
+	int i = 0; while (i < UC_VIEWS - 1 && uc_views[i].vtable != vt) i++;
+	const int asked = (RD32(v) | RD32(v + 4)) != 0 && (!six || uc_look_asked(v)), mouse = asked && (uc_mx != 0 || uc_my != 0) && t > 0 && sx > 0 && sy > 0;
+	if (mouse) {   /* 0.0015 rad (0.086 degrees) a count at sensitivity 1, any speed; half that at 60 fps, as it has always been there */
+		const float k = window_mouse_sens() * (display_frame_rate_60() ? 0.00075f : 0.0015f) / t;
+		uc_wrf(v, uc_mx * k / sx); uc_wrf(v + 4, uc_my * k / sy); uc_spent = 1;   /* (for every camera updated this frame: two while they blend) */
+	}
+	else if (asked && uc_nudged && uc_tilt + uc_tilt_was == 0) { WR32(v, 0); WR32(v + 4, 0); }   /* the nudge's tail: the mouse's counts are all turned */
+	const float yaw = uc_yaw(cam);
+	guest_lookup(uc_views[i].update)(c);
+	if (mouse && getenv("RECOMP_YAW_DIAG")) fprintf(stderr, "uc aim diag: vt %#x: %g,%g counts turned %.4f deg in %.4f s\n", vt, uc_mx, uc_my, remainderf(uc_yaw(cam) - yaw, 6.2831853f) * 57.29578f, t / 30);
+}
+static GuestFn uc_host_lookup(uint32_t a) { return a == UC_VIEW_WRAP ? uc_view_update : 0; }
+static const char *uc_host_import(uint32_t a) { (void)a; return 0; }
+static int uc_host_arm(uint32_t a) { (void)a; return 0; }
+extern void recomp_register_module(const char *name, GuestFn (*lookup)(uint32_t), const char *(*import_name)(uint32_t), int (*is_arm)(uint32_t));
+__attribute__((constructor)) static void uc_host_module(void) { recomp_register_module("host", uc_host_lookup, uc_host_import, uc_host_arm); }
 void recomp_ihook_uc_mouse_look(Cpu *c, int reg) {
 	(void)reg;
 	static int diag = -1; if (diag < 0) diag = getenv("RECOMP_YAW_DIAG") != 0;
 	if (diag) uc_camera_diag();
-	if (uc_age++ > 3) uc_mx = uc_my = 0;
+	if (uc_nudged) uc_nudged--;
+	for (int i = 0; i < UC_VIEWS; i++) if (RD32(uc_views[i].vtable + 0x10) == (uc_views[i].update | 1)) WR32(uc_views[i].vtable + 0x10, UC_VIEW_WRAP | 1);
+	if (uc_spent || uc_age++ > 3) uc_mx = uc_my = 0;
+	if (uc_mx == 0 && uc_my == 0) uc_spent = uc_age = 0;   /* (the age of the oldest count waiting) */
+	uc_tilt_was = uc_tilt; uc_tilt = c->r[6] ? hypotf(uc_f32(c->r[6] + 0x354), uc_f32(c->r[6] + 0x358)) : 0;
 	if (!window_raw_look()) return;
+	if (uc_untaken >= UC_UNTAKEN && window_glyph_keys()) {   /* (Play with: the controller has no stand-in: the nudge is all there is) */
+		if (diag && uc_untaken++ == UC_UNTAKEN) fprintf(stderr, "uc_mouse_look: no camera takes the mouse, the stick has it\n");
+		window_mouse_pass(); return;
+	}
 	float dx = 0, dy = 0;
 	window_mouse_delta(&dx, &dy);
-	if (dx == 0 && dy == 0) return;
+	if (dx == 0 && dy == 0 && uc_mx == 0 && uc_my == 0) return;
 	uint32_t pad = c->r[6];
 	if (!pad) return;
-	/* the camera's turn: its look message (built from this stick by the action layer, which keeps only the
-	 * direction -- one speed for any deflection, found in testing 2026-10-10) sets its turn velocity
-	 * (FUN_8106677e, uc_look_velocity below), which then gets the mouse's exact amount. Here the stick only
-	 * has to point the mouse's way, past any dead zone, for the message to be sent at all. */
+	/* the camera's turn: its look message (built from this stick by the action layer: its direction, a length
+	 * of the deflection to the fourth power that takes ten frames to get there, measured 2026-12-28) sets its turn velocity,
+	 * which its update then makes the mouse's exact amount (uc_view_update). Here the stick only has to point the mouse's
+	 * way, past any dead zone, for the message to be sent at all. */
 	const float inv = window_mouse_invert() ? -1.0f : 1.0f;
-	uc_mx += dx; uc_my += dy * inv;
+	uc_mx += dx; uc_my += dy * inv; uc_untaken++;
 	float x, y; uint32_t bx = RD32(pad + 0x354), by = RD32(pad + 0x358); memcpy(&x, &bx, 4); memcpy(&y, &by, 4);
-	if (fabsf(dx) >= fabsf(dy)) x = dx > 0 ? 0.6f : -0.6f; else y = dy * inv > 0 ? 0.6f : -0.6f;
+	if (fabsf(uc_mx) >= fabsf(uc_my)) x = uc_mx > 0 ? 0.6f : -0.6f; else y = uc_my > 0 ? 0.6f : -0.6f;   /* until they are turned: the message may take a frame more, and a slow hand moves one count now and then */
+	uc_nudged = 12;
 	memcpy(&bx, &x, 4); memcpy(&by, &y, 4); WR32(pad + 0x354, bx); WR32(pad + 0x358, by);
 	if (diag) { static int n; if (n++ % 20 == 0) fprintf(stderr, "uc_mouse_look: dx=%g dy=%g\n", dx, dy); }
 }
 
+/* The stick's turn with "Controller camera: Quick" (quick_camera): as long as the deflection's square and at once, where the
+ * game's look message is its fourth power (half a stick turns at 3% of the speed) and takes ten frames, a third of a second at
+ * 30. The camera manager (fn_810461c6) has already put the game's aim sensitivity and inverted axes in the velocity: only the
+ * message's length is swapped, so they stay, and so do the top speed and the dead zone. */
+static void uc_quick_turn(Cpu *c) {
+	if (uc_tilt + uc_tilt_was == 0 || window_glyph_keys() || !settings_int("quick_camera", 0)) return;   /* (no stick now nor the frame before: not its message) */
+	const uint32_t sp = c->r[13]; uint32_t at = sp;
+	while (RD32(at) != 0x8104636bu) if ((at += 4) == sp + 512) return;   /* where the manager's call returns to */
+	const uint32_t copy = at + 4;   /* the message it passed on, sensitivity and axes in; the one the stick sent is its r5: saved by fn_81055fcc, whose own
+	 * r5 is the copy, while it blends two cameras (a weapon coming up), and still there on foot and aiming (one call deep, or two) */
+	if (RD32(copy + 0x10) != 0x12ecea5du) return;   /* (the other look message, 0x8529fe49, isn't the stick's) */
+	const uint32_t msg = c->r[5] == copy ? RD32(at - 12) : at - sp <= 12 ? c->r[5] : copy;   /* (deeper, a blend of blends: the copy, for those frames without the sensitivity) */
+	const float sent = hypotf(uc_f32(msg + 0x20), uc_f32(msg + 0x24));
+	if (sent < 1e-7f) return;
+	for (uint32_t a = c->r[0] + 0x160; a < c->r[0] + 0x168; a += 4) { const float v = uc_f32(a) * fminf(uc_tilt * uc_tilt, 1) / sent; uint32_t w; memcpy(&w, &v, 4); WR32(a, w); }
+}
+
 /* Uncharted's camera, just after its "set look velocity" (FUN_8106677e, the camera's vtable +0x18c; r0 the
  * camera) stored the message's direction times its turn speeds at +0x160/+0x164 (radians a frame, about
- * 0.075 at full tilt): on a frame the mouse moved, the turn is the mouse's instead -- linear in the counts,
- * about 0.0015 rad (0.086 degrees) a count at sensitivity 1, any speed */
+ * 0.075 at full tilt); with the mouse moving, uc_view_update replaces it */
 void recomp_ihook_uc_look_velocity(Cpu *c, int reg) {
 	(void)reg;
-	if (uc_mx == 0 && uc_my == 0) return;
-	const float k = window_mouse_sens() * 0.0015f;
-	float vx = uc_mx * k, vy = uc_my * k; uint32_t bx, by; memcpy(&bx, &vx, 4); memcpy(&by, &vy, 4);
-	uint32_t cam = c->r[0];
-	WR32(cam + 0x160, bx); WR32(cam + 0x164, by);
-	if (getenv("RECOMP_YAW_DIAG")) {   /* once a second: the mouse counts this camera got and how far it turned (yaw from its matrix's first row) */
-		static uint32_t last_cam; static float counts, yaw0; static int frames;
-		uint32_t a = RD32(cam + 0x40), b = RD32(cam + 0x48); float m00, m02; memcpy(&m00, &a, 4); memcpy(&m02, &b, 4);
-		const float yaw = atan2f(m02, m00);
-		if (cam != last_cam) { last_cam = cam; counts = 0; yaw0 = yaw; frames = 0; }
-		counts += uc_mx;
-		if (++frames >= 30 && counts != 0) {
-			float turn = (yaw - yaw0) * 57.29578f; if (turn > 180) turn -= 360; if (turn < -180) turn += 360;
-			fprintf(stderr, "uc aim diag: cam %#x vt %#x: %.0f counts turned %.2f deg (%.4f deg a count, sens %.2f)\n", cam, RD32(cam), counts, turn, turn / counts, window_mouse_sens());
-			counts = 0; yaw0 = yaw; frames = 0;
-		}
-	}
-	uc_mx = uc_my = 0; uc_age = 0;
+	if (uc_look_asked(c->r[0] + 0x160) && uc_mx == 0 && uc_my == 0) uc_quick_turn(c);
 }

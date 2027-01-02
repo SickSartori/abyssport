@@ -37,7 +37,9 @@
 #include "guestwatch.h"
 #include "metrics.h"
 #include "settings.h"
+#include "user_names.h"
 #include "ssao.h"
+#include "vfetch.h"
 #ifdef RECOMP_MTL_ARCHIVE
 #include "mtl_archive.h"   /* this machine's archive of Metal's compiles (macOS) */
 #endif
@@ -372,6 +374,7 @@ static SDL_GPUDevice *gpu(void) { return (SDL_GPUDevice *)window_gpu_device(); }
  * VK_ERROR_DEVICE_LOST: Killzone crashed, Unit 13 froze, 2026-10-23). A device without the features is made without them,
  * the tests then off. */
 static int vk_fragment_stores;   /* a Vulkan device with fragmentStoresAndAtomics */
+static int cpu_vfetch;           /* every draw's vertices packed on the CPU (vfetch.h, vf_plan) */
 void *gfx_gpu_create_device(void) {
 	SDL_GPUDevice *d = 0;
 #ifndef __APPLE__   /* (on Apple, Metal: SDL could otherwise find MoltenVK) */
@@ -401,6 +404,8 @@ void *gfx_gpu_create_device(void) {
 		SDL_PropertiesID dp = SDL_GetGPUDeviceProperties(d);
 		const char *drv = SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "?"));
 		fprintf(stderr, "    gpu: %s device %s, driver %s%s\n", SDL_GetGPUDeviceDriver(d), SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_NAME_STRING, "?"), drv, vk_fragment_stores ? " (robustBufferAccess, fragmentStoresAndAtomics on)" : "");
+		cpu_vfetch = vfetch_on_cpu(getenv("RECOMP_GPU_CPU_VFETCH"), SDL_GetStringProperty(dp, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, 0), drv);
+		if (cpu_vfetch) fprintf(stderr, "    gpu: vertices packed on the CPU (%s)\n", getenv("RECOMP_GPU_CPU_VFETCH") ? "RECOMP_GPU_CPU_VFETCH" : "AMD's old shader compiler breaks the shader that reads them");
 	}
 	return d;
 }
@@ -1043,7 +1048,7 @@ typedef struct { uint32_t addr, format, width, height; int layout; int stale, bc
  * frame thrashed it -- least-recently-used order evicts exactly what the next frame needs first, so the same 277 textures
  * were decoded and uploaded as new again every frame (250-435 a frame, 47-84 ms; 20-44 fps for 40 s, 2026-10-20). A
  * session's textures came to ~850 MB at most if all were kept. tex_index: the slot last found for an (address, format,
- * size) hash, checked against the entry on use -- a bind no longer scans the table. */
+ * size, mip count) hash, checked against the entry on use -- a bind no longer scans the table. */
 #define MAXTEX 4096
 static TexEntry textures[MAXTEX]; static int ntextures; static uint64_t tex_clock, tex_bytes;
 #define TEX_INDEX 16384
@@ -1125,7 +1130,7 @@ static void views_release_samplers(void);   /* below, with the views */
 static void tex_release_samplers(TexEntry *e) {
 	for (int a = 0; a < 4; a++) for (int b = 0; b < 2; b++) for (int c = 0; c < 3; c++) for (int d = 0; d < 3; d++) if (e->samp[a][b][c][d]) { SDL_ReleaseGPUSampler(gpu(), e->samp[a][b][c][d]); e->samp[a][b][c][d] = 0; }
 }
-/* (address, format, width, height) cache: re-decodes/re-uploads when the guest overwrites a
+/* (address, format, width, height, mip count) cache: re-decodes/re-uploads when the guest overwrites a
  * texture's bytes in place (see get_texture's change detection) or its layout changes */
 /* a texture decoded from memory a GPU target has since been downloaded over: decode it again */
 static void textures_invalidate(uint32_t lo, uint32_t hi) {
@@ -1342,7 +1347,7 @@ static void upload_texture(TexEntry *e, const GfxTexture *t) {
 	}
 	SDL_GPUTextureFormat bc = e->glyph ? SDL_GPU_TEXTUREFORMAT_INVALID : tex_bc_format(t, cube);
 	if (bc != SDL_GPU_TEXTUREFORMAT_INVALID) {
-		/* the cache re-uploads in place only for the same address/format/size, which makes the same
+		/* the cache re-uploads in place only for the same address/format/size/mip count, which makes the same
 		 * decision -- unless creating the BC object failed the first time and the entry went RGBA */
 		if (e->tex && !e->bc) goto decode;
 		if (!e->tex) {
@@ -1505,11 +1510,14 @@ static void tex_policy(TexEntry *e, uint32_t changed) {
 }
 static TexEntry *get_texture(const GfxTexture *t) {
 	uint64_t th0 = us_now();
-	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on();
+	int layout = (t->u_mode >> 4) & 3, watch = gwatch_on(), lv = layout == 3 ? gfx_texture_cube_levels(t) : gfx_texture_levels(t);
 	n_tex_binds++;
-	TexEntry *e = 0;   /* one entry per (address, format, size): a layout change re-decodes it in place */
-	const unsigned key = tex_key(t);
-	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height)
+	/* one entry per (address, format, size, mip count): a layout change re-decodes it in place. The mip count is part of it
+	 * as the GPU texture has just the levels it was made with: memory reused for a texture with more of them wrote past
+	 * its last one and crashed (issue 21) -- and a cube's span is the same whatever its count, so the bytes don't tell */
+	TexEntry *e = 0;
+	const unsigned key = tex_key(t) ^ (unsigned)lv;
+	#define TEX_MATCH(x) ((x)->addr == t->data && (x)->format == t->format && (x)->width == t->width && (x)->height == t->height && (x)->levels == lv)
 	{ int hint = tex_index[key] - 1; if (hint >= 0 && hint < ntextures && TEX_MATCH(&textures[hint])) e = &textures[hint]; }
 	if (!e) for (int i = 0; i < ntextures; i++) { TexEntry *x = &textures[i]; if (TEX_MATCH(x)) { e = x; tex_index[key] = (uint16_t)(i + 1); break; } }
 	#undef TEX_MATCH
@@ -1551,7 +1559,7 @@ static TexEntry *get_texture(const GfxTexture *t) {
 	}
 	if (e) {   /* same slot, another layout or extent: re-decode in place */
 		if (trace_sync()) fprintf(stderr, "gpu trace: texture %#x fmt %#x %ux%u u%#x re-uploaded: its layout or extent changed\n", t->data, t->format, t->width, t->height, t->u_mode);
-		if (e->layout != layout && e->tex) { batch_retire(e->tex, "texture released"); SDL_ReleaseGPUTexture(gpu(), e->tex); e->tex = 0; }   /* a different layout needs a different texture object */
+		if (e->layout != layout && e->tex) { batch_retire(e->tex, "texture released"); SDL_ReleaseGPUTexture(gpu(), e->tex); e->tex = 0; e->bc = 0; }   /* a different layout needs a different texture object */
 		free(e->ph); e->ph = 0; e->stale = 0; n_tex_changed++;
 	}
 	TexEntry *moved = 0; uint64_t ch = 0;
@@ -1561,7 +1569,7 @@ static TexEntry *get_texture(const GfxTexture *t) {
 		 * block 43,712 bytes down), so a dozen BC textures a frame came back at new addresses with the same bytes and were
 		 * decoded and uploaded again as new. An entry holding exactly these bytes -- format, size, layout, mip count, span
 		 * and a hash of the whole span, as uploaded -- takes the new address instead: its GPU texture is already right. */
-		ch = hash_bytes(G(t->data), span); int lv = layout == 3 ? gfx_texture_cube_levels(t) : gfx_texture_levels(t);
+		ch = hash_bytes(G(t->data), span);
 		for (int i = 1; i < ntextures && !moved; i++) { TexEntry *x = &textures[i];
 			if (x->tex && x->chash == ch && x->span == span && x->format == t->format && x->width == t->width && x->height == t->height && x->layout == layout && x->levels == lv) moved = x; }
 		if (moved) {
@@ -1611,7 +1619,8 @@ typedef struct {
 	uint64_t snap_gen;            /* which snapshot that is (a view of it is rebuilt for the next) */
 	int sampled;                  /* a GPU draw has read it as a texture (target_view): not a CPU readback buffer (see readback_enqueue) */
 	int self_read;                /* a draw of a scene on it sampled the region it was drawing (same_region_read): its scenes start with a download */
-	int cpu_reads;                /* the game read its guest memory on the CPU (the read watch, see readback_enqueue): read back after every scene */
+	int cpu_reads;                /* the game read its guest memory on the CPU (the read watch, see readback_enqueue): read back every frame it is drawn in */
+	uint64_t rb_frame; int rb_again;   /* the frame of its last readback (gpu_frame_no + 1), and whether a scene drew into it after that one (readbacks_again) */
 	uint64_t drawn_frame, prev_drawn_frame;   /* the last two frames (gpu_frame_no) a scene drew into it: drawn every frame, or now and then (skip_lossless) */
 	int alias_in;                 /* this scene began with another target's bytes handed over (target_alias_sync): not its own last frame (skip_lossless) */
 	int cpu_dirty;   /* guest memory was written since the GPU texture was last uploaded (a CPU-fallback draw happened) */
@@ -1839,6 +1848,10 @@ static void fsr_lo_scale(uint8_t *sx, uint8_t *sy) {   /* the internal scale, it
 static TargetEntry *get_target_at(const GfxTarget *t, uint8_t sx, uint8_t sy);
 static TargetEntry *get_target(const GfxTarget *t) {
 	uint8_t sx, sy; target_scale(t->width, t->height, &sx, &sy);
+	/* the small HDR targets a glow is made in (Uncharted: 180x102, then a 256x512 atlas of 128x64 blurs) stay at the game's own
+	 * size: the blur's taps sit between two of its texels to average them, and on a target n times finer fall on one of the n --
+	 * dark stripes or a grid, 17 pixels apart at 1080p, in the glow around the lamps */
+	if (target_kind(t->format) == TK_F16 && t->stride <= 256) sx = sy = 1;
 	if (fsr_upscaling() && t->data == fsr_lo.addr && t->stride == fsr_lo.w && t->height == fsr_lo.h) fsr_lo_scale(&sx, &sy);
 	return get_target_at(t, sx, sy);
 }
@@ -3217,6 +3230,7 @@ typedef struct { TargetEntry *e; GfxTarget t; int kind; uint64_t gen; SDL_GPUTra
 static Readback readbacks[MAXREADBACK]; static int nreadbacks;
 static SDL_GPUFence *parked[MAXREADBACK]; static int nparked;   /* fences of pinned readbacks another thread completed: the presenting thread releases them at its present, after its wait */
 static uint32_t n_readbacks;   /* RECOMP_GPU_STATS: this frame's */
+static SDL_GPUTransferBuffer *rb_spare; static uint32_t rb_spare_n;   /* a landed readback's buffer and its size, for the next one: made and freed every frame it was 1% of the game's thread */
 static void readback_complete(Readback *r) {
 	{ uint64_t t0 = us_now(); SDL_WaitForGPUFences(gpu(), true, &r->fence, 1); t_readback_wait += us_now() - t0; n_readback_waits++; }
 	if (r->pinned) { if (nparked < MAXREADBACK) parked[nparked++] = r->fence; }   /* (never freed under a lock-free waiter; at most MAXREADBACK can be pinned between presents) */
@@ -3231,7 +3245,8 @@ static void readback_complete(Readback *r) {
 		else texels_to_floats(r->kind, map, f, npx);
 		SDL_UnmapGPUTransferBuffer(gpu(), r->xb);
 	}
-	SDL_ReleaseGPUTransferBuffer(gpu(), r->xb);
+	if (!rb_spare) { rb_spare = r->xb; rb_spare_n = kind_bytes(r->kind) * r->t.width * r->t.height; }   /* (done with: the next readback of its size, the same target's a frame later) */
+	else SDL_ReleaseGPUTransferBuffer(gpu(), r->xb);
 	if (map) {
 		if (!raw) { gwatch_write_begin(r->t.data, gbytes); gfx_encode_target_f32(&r->t, f); gwatch_write_end(r->t.data, gbytes); }
 		textures_invalidate(r->t.data, r->t.data + gbytes);
@@ -3309,8 +3324,8 @@ static void readbacks_complete_at_present(void) {
  * texels of its 384x512 post-processing atlas -- a target its own draws sample, which the rule below never read back: guest
  * memory held a stale image, the auto-exposure opened to its maximum (17.3, where the console's is ~1.5) and every scene came
  * out washed white (2026-10-19). So after each scene a target the rule leaves on the GPU has its whole guest pages made
- * inaccessible (gwatch_read_arm); the game's first access to one marks the target (cpu_reads), read back after every scene
- * from then on. The graphics code's own accesses (inside gfx_dispatch.c's lock) don't count. RECOMP_GPU_NO_READ_WATCH=1: off. */
+ * inaccessible (gwatch_read_arm); the game's first access to one marks the target (cpu_reads), read back every frame it is
+ * drawn in from then on. The graphics code's own accesses (inside gfx_dispatch.c's lock) don't count. RECOMP_GPU_NO_READ_WATCH=1: off. */
 extern __thread int gfx_host_depth;
 static uint32_t rw_pending[16]; static int rw_npending;
 static void read_hook(uint32_t addr) {   /* (from the fault handler, any thread: records only) */
@@ -3327,7 +3342,7 @@ static void read_watch_marks(void) {
 			GfxTarget g = target_entry_as_gfx(t); const uint32_t hi = t->addr + (uint32_t)gfx_target_bpp(&g) * t->width * t->height;
 			if (a < t->addr || a >= hi) continue;
 			t->cpu_reads = 1;
-			fprintf(stderr, "    gpu: the game reads target %#x %ux%u on the CPU (at +%#x): read back after every scene from now on\n", t->addr, t->width, t->height, a - t->addr);
+			fprintf(stderr, "    gpu: the game reads target %#x %ux%u on the CPU (at +%#x): read back every frame it is drawn in from now on\n", t->addr, t->width, t->height, a - t->addr);
 		}
 	}
 }
@@ -3340,12 +3355,15 @@ static void readback_enqueue(TargetEntry *e) {
 		if (watch) { GfxTarget g = target_entry_as_gfx(e); gwatch_read_arm(e->addr, (uint32_t)gfx_target_bpp(&g) * e->width * e->height); }
 		return;
 	}   /* RECOMP_GPU_READBACK_ALL=1 (diagnosis): every scene's target, so guest memory holds what the console's would -- does the game read a target on the CPU the rule above misses? */
+	if (e->rb_frame == gpu_frame_no + 1) { e->rb_again = 1; return; }   /* one copy a frame: see readbacks_again */
+	e->rb_frame = gpu_frame_no + 1; e->rb_again = 0;
 	readbacks_complete(e->addr, e->addr + 1);   /* an older copy of this one first */
 	if (nreadbacks == MAXREADBACK) readbacks_complete(0, ~0u);
 	uint32_t n = kind_bytes(e->kind) * e->width * e->height;
 	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = n };
-	SDL_GPUTransferBuffer *xb = SDL_CreateGPUTransferBuffer(gpu(), &xci);
-	if (!xb) return;
+	SDL_GPUTransferBuffer *xb = rb_spare_n == n ? rb_spare : 0;
+	if (rb_spare) { if (!xb) SDL_ReleaseGPUTransferBuffer(gpu(), rb_spare); rb_spare = 0; rb_spare_n = 0; }
+	if (!xb && !(xb = SDL_CreateGPUTransferBuffer(gpu(), &xci))) return;
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu());
 	SDL_GPUTexture *down = e->color;
 	if (TSCALED(e) && target_lo(e)) {
@@ -3362,6 +3380,25 @@ static void readback_enqueue(TargetEntry *e) {
 	r->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
 	if (!r->fence) { SDL_ReleaseGPUTransferBuffer(gpu(), xb); nreadbacks--; return; }
 	n_readbacks++;
+}
+/* At present: the targets drawn again after their copy of this frame are copied once more, as they are now. A copy after
+ * each of a frame's scenes waited for the one before it: Uncharted's charcoal rubbing draws every dab as a scene of its
+ * own, 6-27 a frame into one 960x544 target, and once the read watch had marked that target the page ran at 8 fps
+ * (issue 24). A copy still on its way lands first, at a later present, so nothing waits here. */
+static void readbacks_again(void) {
+	for (int i = 0; i < ntargets; i++) {
+		TargetEntry *e = &targets[i]; if (!e->rb_again || (scene_open && scene_entry == e)) continue;   /* (a scene another thread is drawing into it now: that one's end copies it) */
+		int skip = 0;
+		for (int k = 0; k < nreadbacks; k++) skip |= readbacks[k].e == e;
+		if (skip) continue;
+		GfxTarget t = target_entry_as_gfx(e); const uint32_t hi = e->addr + (uint32_t)gfx_target_bpp(&t) * e->width * e->height;
+		for (int k = 0; k < ntargets; k++) {   /* memory another target has been drawn into since: that one's now */
+			TargetEntry *o = &targets[k]; if (o == e || !o->color || o->gen <= e->gen) continue;
+			GfxTarget ot = target_entry_as_gfx(o); skip |= o->addr < hi && o->addr + (uint32_t)gfx_target_bpp(&ot) * o->width * o->height > e->addr;
+		}
+		e->rb_again = 0; e->rb_frame = 0;
+		if (!skip) readback_enqueue(e);
+	}
 }
 void gfx_gpu_guest_writing(uint32_t addr, uint32_t len) {
 	/* BEFORE the bytes land: a target the GPU has drawn into since its last download goes to guest
@@ -4680,9 +4717,8 @@ static void soft_fallback(const GfxDraw *d, const char *why) {
  * and re-emitted the triangles as rebased 32-bit indices. The plan is the packer's own (gfx_vertex_packer_init's
  * GfxPackAttr list, slot by slot), so the shader builds the same words; a layout the packer calls `slow`, a draw whose copies
  * would exceed VF_MAX_BYTES or run past guest memory, or a sparse index range (the records are the cheaper upload) keeps
- * the packer and the PA-record shader variant. RECOMP_GPU_CPU_VFETCH=1: every draw on the packer, as before. Decided before
+ * the packer and the PA-record shader variant. RECOMP_GPU_CPU_VFETCH=1, or a driver known to need it (vfetch.h): every draw on the packer. Decided before
  * the vertex shader is looked up: the plan's hash is part of its key (ShaderEntry.layout_hash). */
-static int cpu_vfetch(void) { static int v = -1; if (v < 0) v = getenv("RECOMP_GPU_CPU_VFETCH") != 0; return v; }
 #define VF_MAX_BYTES (8u << 20)
 typedef struct {
 	int gpu;                        /* 1: the streams go up raw, the shader fetches (vf/hash name its variant) */
@@ -4691,7 +4727,10 @@ typedef struct {
 	int nst; struct { int s; uint32_t src, bytes; } st[16];   /* the stream copies: guest address, byte count */
 	uint32_t words;                 /* ring words every copy takes together (each 4-byte aligned, one slack word after it) */
 } VfPlan;
-static uint32_t hash32(const void *p, size_t n) { const uint8_t *b = p; uint32_t h = 2166136261u; for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; } return h; }
+/* a fetch plan's hash, once a draw (never stored: the recipes hash theirs again): eight bytes at a time, as usse_gxp_hash. By the byte it was 4%
+ * of the game's thread in a view of 1,350 draws */
+_Static_assert(sizeof(UsseVfLayout) % 8 == 0, "layout_hash32 reads whole 8-byte words");
+static uint32_t layout_hash32(const UsseVfLayout *vf) { uint64_t h = 0x9E3779B97F4A7C15ull, w; for (size_t i = 0; i < sizeof *vf; i += 8) { memcpy(&w, (const uint8_t *)vf + i, 8); h = (h ^ w) * 0x100000001B3ull; h ^= h >> 29; } return (uint32_t)(h ^ (h >> 32)); }
 static uint32_t attr_bytes(uint8_t fmt) { switch (fmt) { case 9: case 10: return 4; case 6: case 3: case 7: case 2: case 8: return 2; default: return 1; } }   /* gfx_soft.c's attr_byte_size */
 static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPlan *p) {
 	memset(p, 0, sizeof *p);
@@ -4699,9 +4738,9 @@ static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPla
 	if (g_points_draw) { p->ntri = 2 * n; p->nidx = 6 * n; }   /* (a point is two triangles: the CPU packer, each point's record six times) */
 	uint32_t lo = ~0u, hi = 0; const uint8_t *ib = G(d->indices);   /* the index range, both paths need it */
 	if (d->index_format) for (uint32_t i = 0; i < n; i++) { uint32_t ix; memcpy(&ix, ib + 4 * i, 4); if (ix < lo) lo = ix; if (ix > hi) hi = ix; }
-	else for (uint32_t i = 0; i < n; i++) { uint16_t ix; memcpy(&ix, ib + 2 * i, 2); if (ix < lo) lo = ix; if (ix > hi) hi = ix; }
+	else if (n) { uint16_t l = 0xffff, h = 0; for (uint32_t i = 0; i < n; i++) { uint16_t ix; memcpy(&ix, ib + 2 * i, 2); l = ix < l ? ix : l; h = ix > h ? ix : h; } lo = l; hi = h; }   /* (16-bit throughout: twice the lanes) */
 	p->lo = lo; p->hi = hi;
-	if (cpu_vfetch() || !p->ntri || g_points_draw) return;
+	if (cpu_vfetch || !p->ntri || g_points_draw) return;
 	GfxVertexPacker pk; gfx_vertex_packer_init(&pk, d, vl, npa);
 	if (pk.slow) return;
 	UsseVfLayout *vf = &p->vf; int j = 0;   /* the packer's plan, attribute by attribute, plus the stream each one reads (its j-th slotted attribute) */
@@ -4731,7 +4770,7 @@ static void vf_plan(const GfxDraw *d, const UsseVertexLayout *vl, int npa, VfPla
 		total += bytes; p->words += (uint32_t)((bytes + 3) / 4) + 1;
 	}
 	if (total > VF_MAX_BYTES || hi - lo + 1 > 4u * p->nidx + 4096 || p->words > VRING_WORDS || p->nidx > IRING_WORDS) return;
-	p->hash = hash32(vf, sizeof *vf) | 1;   /* (the struct was zeroed: its padding hashes alike) */
+	p->hash = layout_hash32(vf) | 1;   /* (the struct was zeroed: its padding hashes alike) */
 	p->gpu = 1;
 }
 /* the LDST ring's recent windows, by guest address: a draw whose window holds the same 64 KB as one already placed in
@@ -4967,7 +5006,7 @@ static int parse_vf(const char *s, Recipe *r) {
 		s += k;
 	}
 	if (*s) return 0;
-	vf->n = n; vf->npa = npa; vf->index_reg = ir; vf->instance_reg = inr; r->has_vf = 1;
+	vf->n = n; vf->npa = npa; vf->index_reg = ir; vf->instance_reg = inr; r->has_vf = !cpu_vfetch;   /* (packed on the CPU, its draws want the shader without the fetch: that one is built) */
 	return 1;
 }
 static int parse_shader(char *line, Recipe *r) {   /* "S <id> <text>": 0 if malformed or its id isn't its text's */
@@ -5073,7 +5112,8 @@ static void recipes_load(void) {   /* once, on the render thread: the shipped re
 	else { struct stat st; char last = '\n'; if (!fstat(rc.fd, &st) && st.st_size > 0) { int r2 = open(local, O_RDONLY); if (r2 >= 0) { if (pread(r2, &last, 1, st.st_size - 1) != 1) last = '\n'; close(r2); } }
 		if (last != '\n' && write(rc.fd, "\n", 1) != 1) { close(rc.fd); rc.fd = -1; } }   /* (after a line cut short) */
 	rc.state = 1;
-	fprintf(stderr, "    gpu: shader recipes: %d shaders and %d pipelines (%d shaders from %s)%s\n", rc.nr, rc.np, nship, paths[0] ? paths[0] : "no shipped set", rc.fd < 0 ? ", not recording" : "");
+	char from[1024]; snprintf(from, sizeof from, "%s", paths[0] ? paths[0] : "no shipped set"); hide_user_names(from, strlen(from));
+	fprintf(stderr, "    gpu: shader recipes: %d shaders and %d pipelines (%d shaders from %s)%s\n", rc.nr, rc.np, nship, from, rc.fd < 0 ? ", not recording" : "");
 	/* the loader: the recipes' programs out of the game's own files (gxp_index.c), for the warm-up (recipes_warm) */
 	const char *off = getenv("RECOMP_SHADER_LOADER"), *cache = shader_cache_dir();
 	char app0[1024], p[1100]; snprintf(p, sizeof p, "%s/app0", getenv("RECOMP_FS") ? getenv("RECOMP_FS") : "fs");
@@ -5130,7 +5170,7 @@ static void recipe_try(int i) {   /* built once its programs are registered (a f
 	const UsseVertexLayout *vl = r->is_frag ? (vprog ? usse_vertex_layout(vprog) : 0) : usse_vertex_layout(prog); const UsseFragLayout *fl = r->is_frag ? usse_fragment_layout(prog) : 0;
 	uint32_t sa[256]; memset(sa, 0, sizeof sa); for (int k = 0; k < r->nsa; k++) sa[r->sa_idx[k]] = r->sa_unit[k];
 	usse_spirv_key(prog, fl, sa, &r->kind, &r->cube_mask, &r->snap_mask);   /* (get_shader's key) */
-	const uint32_t layout_hash = r->has_vf ? hash32(&r->vf, sizeof r->vf) | 1 : 0;   /* (vf_plan's) */
+	const uint32_t layout_hash = r->has_vf ? layout_hash32(&r->vf) | 1 : 0;   /* (vf_plan's) */
 	const int pcf_unit = r->is_frag ? shadow_unit(b->addr, r->hash) : -1, pcf = pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
 	ShaderEntry *e = shader_find(r->hash, r->hash2, r->kind, r->cube_mask, r->snap_mask, layout_hash, pcf, r->points, r->fzero);
 	if (e) rc.have++;
@@ -5210,7 +5250,7 @@ static int warm_translate(int i, ShaderEntry *e, ShaderJob *sj) {   /* recipe i 
 	if (ok) {
 		memset(e, 0, sizeof *e);
 		e->addr = rc.scratch[0]; e->hash = r->hash; e->hash2 = r->hash2; e->kind = r->kind; e->cube_mask = r->cube_mask; e->snap_mask = r->snap_mask;
-		e->layout_hash = r->has_vf ? hash32(&r->vf, sizeof r->vf) | 1 : 0; e->points = r->points; e->fzero = r->fzero; e->prebuilt = 1;   /* (prebuilt: no hitch log) */
+		e->layout_hash = r->has_vf ? layout_hash32(&r->vf) | 1 : 0; e->points = r->points; e->fzero = r->fzero; e->prebuilt = 1;   /* (prebuilt: no hitch log) */
 		e->pcf_unit = r->is_frag ? shadow_unit(rc.scratch[0], r->hash) : -1; e->pcf = e->pcf_unit >= 0 && shadow_filter_want() ? 16 : 0;
 		uint32_t sa[256]; memset(sa, 0, sizeof sa); for (int k = 0; k < r->nsa; k++) sa[r->sa_idx[k]] = r->sa_unit[k];
 		const UsseFragLayout *fl = r->is_frag ? usse_fragment_layout(prog) : 0;
@@ -6300,7 +6340,7 @@ void gfx_gpu_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pi
 	static int stats = -1; if (stats < 0) stats = getenv("RECOMP_GPU_STATS") != 0;
 	render_scale_init();
 	hud_note_present(base);
-	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
+	if (gpu()) { batch_flush("present"); readbacks_complete_at_present(); readbacks_again(); vis_complete(0); }   /* normally empty: the scene's end flushed; the CPU reads its readbacks from the next frame on */
 	if (gpu() && fence_stats_on()) fence_stats_present();
 	if (stats) {
 		fprintf(stderr, "    gpu stats: frame %llu: %u draws on the GPU (%llu indices), %u on the software path this frame, %u skipped (building), %u readbacks, tables %d shaders %d pipelines", (unsigned long long)gpu_frame_no, n_gpu_draws, (unsigned long long)n_gpu_indices, n_fallback, n_async_skips, n_readbacks, nshaders, npipelines); n_readbacks = 0; n_gpu_indices = 0; if (!hitch_log()) n_async_skips = 0;

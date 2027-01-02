@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <errno.h>
 #include <pthread.h>
 #include "settings.h"
 
@@ -43,10 +44,10 @@ static char *trim(char *s) {
 	while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) *--e = 0;
 	return s;
 }
-/* each key=value line of a file, to fn (comments and blank lines skipped) */
-static void read_file(const char *path, void (*fn)(const char *k, const char *v, void *), void *u) {
+/* each key=value line of a file, to fn (comments and blank lines skipped); 0: it is there and can't be read, as another program holds it */
+static int read_file(const char *path, void (*fn)(const char *k, const char *v, void *), void *u) {
 	FILE *f = path[0] ? fopen(path, "r") : NULL;
-	if (!f) return;
+	if (!f) return !path[0] || errno == ENOENT;
 	char line[256];
 	while (fgets(line, sizeof line, f)) {
 		char *s = trim(line), *eq = strchr(s, '=');
@@ -55,6 +56,7 @@ static void read_file(const char *path, void (*fn)(const char *k, const char *v,
 		fn(trim(s), trim(eq + 1), u);
 	}
 	fclose(f);
+	return 1;
 }
 static void load_into(const char *k, const char *v, void *u) { put(k, v, (int)(intptr_t)u, 0); }
 void settings_load(const char *path) {
@@ -119,20 +121,21 @@ static void save_layer(int layer, const char *header) {
 	for (int i = 0; i < ntab; i++) any |= tab[i].layer == layer && tab[i].dirty;
 	if (!any || !file[layer][0]) return;
 	static struct merged m; m.n = 0;
-	read_file(file[layer], merge_in, &m);
+	if (!read_file(file[layer], merge_in, &m)) return;   /* not written over with these changes alone: they wait for the next save */
 	for (int i = 0; i < ntab; i++) {
 		if (tab[i].layer != layer || !tab[i].dirty) continue;
 		int j = 0; while (j < m.n && strcmp(m.key[j], tab[i].key)) j++;
 		if (tab[i].gone) { if (j < m.n) { m.n--; memmove(&m.key[j], &m.key[j + 1], sizeof m.key[0] * (size_t)(m.n - j)); memmove(&m.val[j], &m.val[j + 1], sizeof m.val[0] * (size_t)(m.n - j)); } }
 		else { if (j == m.n && m.n < MAXLINE) snprintf(m.key[m.n++], sizeof m.key[0], "%s", tab[i].key); if (j < m.n) snprintf(m.val[j], sizeof m.val[0], "%s", tab[i].val); }
-		tab[i].dirty = 0;
 	}
 	char tmp[530]; snprintf(tmp, sizeof tmp, "%s.tmp", file[layer]);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
 	fprintf(f, "%s\n", header);
 	for (int j = 0; j < m.n; j++) fprintf(f, "%s = %s\n", m.key[j], m.val[j]);
-	if (fclose(f) == 0) rename(tmp, file[layer]);   /* whole or not at all */
+	const int bad = ferror(f);
+	if (fclose(f) || bad || rename(tmp, file[layer])) return;   /* whole or not at all: these changes wait for the next save too */
+	for (int i = 0; i < ntab; i++) if (tab[i].layer == layer) tab[i].dirty = 0;
 }
 void settings_save(void) {
 	pthread_mutex_lock(&mx);

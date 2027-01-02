@@ -33,7 +33,10 @@ typedef int (*PlatFaultHook)(void *addr);
 void plat_add_fault_hook(PlatFaultHook hook);
 typedef void (*PlatCrashFn)(const char *what, void *addr);
 void plat_set_crash_handler(PlatCrashFn fn);
-void plat_backtrace(FILE *f);                            /* this thread's native stack, best effort */
+/* this thread's native stack, best effort; in the crash handler the crash's own, its first line where it happened.
+ * guest_of (may be 0) says which guest functions the host functions at fn[0..n) are, 0 for none: named beside them */
+typedef void (*PlatGuestFn)(void *const *fn, uint32_t *guest, int n);
+void plat_backtrace(FILE *f, PlatGuestFn guest_of);
 
 /* time and processors */
 int plat_cpu_count(void);                                /* online logical processors */

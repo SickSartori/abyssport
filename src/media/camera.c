@@ -209,7 +209,7 @@ static void h_start(Cpu *c) {
 	static int said;   /* what the camera sees, once a session: a puzzle may be waiting on it */
 	if (!said) {
 		said = 1; int src = source();
-		overlay_toast_titled(game_text(GT_T_CAMERA), game_text(src == 1 ? GT_CAM_PC : src == 0 && camera_light() ? GT_CAM_LAMP : GT_CAM_DARK), 6.0);
+		overlay_tip(game_text(GT_T_CAMERA), game_text(src == 1 ? GT_CAM_PC : src == 0 && camera_light() ? GT_CAM_LAMP : GT_CAM_DARK), 6.0);
 	}
 	RET(0);
 }

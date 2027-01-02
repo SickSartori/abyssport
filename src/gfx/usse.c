@@ -665,6 +665,7 @@ struct UsseProgram {
 	UsseFragLayout fl;
 	uint32_t literal_addr, literal_words;   /* container 16's data, for the uniform-buffer-address table */
 	int8_t additive;   /* usse_fragment_fb_blend's answer + 1, once asked (0: not yet) */
+	uint8_t *raw;      /* usse_get: the bytes decoded, size of them (shared as the decode is) */
 	struct UsseProgram *next, *hnext;   /* the address table's chain; the content table's chain (decoded entries only) */
 };
 typedef struct {
@@ -1578,7 +1579,7 @@ static UOp *decode_slice(uint32_t code_base, int n, int secondary, int *supporte
 	}
 	return ops;
 }
-#define PROG_HASH_N 256
+#define PROG_HASH_N 4096
 static UsseProgram *prog_table[PROG_HASH_N];     /* by address */
 static UsseProgram *content_table[PROG_HASH_N];  /* by content hash: the decoded entries */
 /* the GXP's bytes hashed (its header's size field, bounded): the shader patcher writes its patched
@@ -1638,10 +1639,11 @@ static void decode_program(UsseProgram *p, uint32_t prog_addr, uint32_t hash, ui
 	p->literal_addr = prog_addr + H_LITERAL_DATA_OFF + RD32(prog_addr + H_LITERAL_DATA_OFF);
 }
 const UsseProgram *usse_get(uint32_t prog_addr) {
-	uint32_t size, hash = prog_content_hash(prog_addr, &size);
-	int h = (int)((prog_addr >> 4) % PROG_HASH_N), hc = (int)(hash % PROG_HASH_N);
+	int h = (int)((prog_addr >> 4) % PROG_HASH_N);
 	UsseProgram *e = 0;
 	for (UsseProgram *p = prog_table[h]; p; p = p->next) if (p->addr == prog_addr) { e = p; break; }
+	if (e && e->raw && !memcmp(e->raw, G(prog_addr), e->size)) return e;   /* (twice a draw: a compare, as the hash was 2.5% of the game's thread) */
+	uint32_t size, hash = prog_content_hash(prog_addr, &size); int hc = (int)(hash % PROG_HASH_N);
 	if (e && e->hash == hash && e->size == size) return e;
 	if (!e) { e = calloc(1, sizeof *e); e->addr = prog_addr; e->next = prog_table[h]; prog_table[h] = e; }
 	for (UsseProgram *q = content_table[hc]; q; q = q->hnext) if (q->hash == hash && q->size == size && q != e) {   /* the same program decoded at another address: share the decode */
@@ -1650,6 +1652,7 @@ const UsseProgram *usse_get(uint32_t prog_addr) {
 		return e;
 	}
 	UsseProgram *p = e; decode_program(p, prog_addr, hash, size);
+	if ((p->raw = malloc(size))) memcpy(p->raw, G(prog_addr), size);
 	p->hnext = content_table[hc]; content_table[hc] = p;
 	return p;
 }

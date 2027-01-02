@@ -127,12 +127,14 @@ static volatile uint64_t raw_taken_us;     /* when a raw-look hook last took the
  * back from the game there (window_input). The mouse stays the look. A gyro pad in hand tilts itself. */
 static volatile uint64_t tilt_tick_ns;     /* the game's last tilt-section tick (window_tilt_tick, any thread; SDL_GetTicksNS) */
 static int tilt_section;                   /* in a tilt section: a tick within the last 0.25 s (this thread, each frame) */
+static volatile uint64_t beam_tick_ns;     /* the game's last tick on a beam with no balance to keep: left/right walks there */
+static int tilt_x;                         /* left/right is the tilt's: all through a section, and on the beam after it until let go (what leaned Drake must not turn him around) */
 static volatile int tilt_kind;             /* what the section is (window_tilt_tick): 1 a balance beam, 2 a slide -- the toast's wording */
 static float tilt;                         /* radians, positive = the right side down */
 #define TILT_MAX 0.70f                     /* ~40 degrees either way */
 /* the game is in a tilt section this frame (a hook on the section's per-frame update, hooks.c): the section lasts
- * while these keep coming and lapses 0.25 s after the last (a paused game stops them too) */
-void window_tilt_tick(int kind) { tilt_kind = kind; __atomic_store_n(&tilt_tick_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED); }
+ * while these keep coming and lapses 0.25 s after the last (a paused game stops them too). kind 0: on a beam, only walking */
+void window_tilt_tick(int kind) { if (kind) tilt_kind = kind; __atomic_store_n(kind ? &tilt_tick_ns : &beam_tick_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED); }
 enum { KB_MOVE_UP, KB_MOVE_DOWN, KB_MOVE_LEFT, KB_MOVE_RIGHT };   /* the first four bindings: the left stick */
 typedef struct { const char *key, *label, *def; uint32_t bit; SDL_Keycode kc; int held; } KbBind;
 static KbBind kb_binds[] = {
@@ -174,9 +176,10 @@ static void tilt_section_update(void) {
 		char msg[200];
 		if (kbm_on) snprintf(msg, sizeof msg, game_text(slide ? GT_SLIDE_KEYS : GT_BAL_KEYS), SDL_GetKeyName(kb_binds[KB_MOVE_LEFT].kc), SDL_GetKeyName(kb_binds[KB_MOVE_RIGHT].kc));
 		else snprintf(msg, sizeof msg, "%s", game_text(!pad_gyro ? (slide ? GT_SLIDE_STICK : GT_BAL_STICK) : (slide ? GT_SLIDE_GYRO : GT_BAL_GYRO)));
-		overlay_toast_titled(title, msg, 5.0);
+		overlay_tip(title, msg, 5.0);
 	}
 	tilt_section = on;
+	tilt_x = on || (tilt_x && abs(sticks[0] - 128) > 15 && SDL_GetTicksNS() - __atomic_load_n(&beam_tick_ns, __ATOMIC_RELAXED) < 250000000ull);
 }
 /* A game hook's word that the game shows a touch prompt (Uncharted: a gesture prompt waiting for its touch, hooks.c
  * uc_gesture_update): a toast says how to touch with what is in use as the prompt appears, three times a run */
@@ -188,7 +191,7 @@ static void touch_prompt_update(void) {
 	int on = t && SDL_GetTicksNS() - t < 500000000ull;
 	if (on && !was && shown < 3) {
 		shown++;
-		overlay_toast_titled(game_text(GT_T_TOUCH), game_text(kbm_on ? GT_TOUCH_KBM : shoulders_swapped ? GT_TOUCH_PAD_L2 : GT_TOUCH_PAD_L1), 6.0);
+		overlay_tip(game_text(GT_T_TOUCH), game_text(kbm_on ? GT_TOUCH_KBM : shoulders_swapped ? GT_TOUCH_PAD_L2 : GT_TOUCH_PAD_L1), 6.0);
 	}
 	was = on;
 }
@@ -268,6 +271,9 @@ int window_mouse_delta(float *dx, float *dy) {
 	if (!rel_on && !scripted) { *dx = *dy = 0; return 0; }
 	*dx = (rel_on ? x / 256.0f : 0) + ix; *dy = (rel_on ? y / 256.0f : 0) + iy; return 1;
 }
+/* the motion is nobody's (the hook's game is in a view that turns another way): dropped, and the right-stick stand-in has the
+ * mouse at once, where otherwise it waits for 0.3 s without a hook taking it */
+void window_mouse_pass(void) { __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); raw_taken_us = 0; }
 float window_mouse_sens(void) { return (float)settings_float("mouse_sens", 1.0); }
 int window_mouse_invert(void) { return settings_int("mouse_invert", 0) != 0; }
 /* direct mouse aim (raw look: a game's hook writing mouse counts into its camera, hooks.c), the menu's Mouse aim and F8
@@ -626,7 +632,9 @@ int audio_open(uint32_t freq, uint32_t channels, uint32_t samples) {
 }
 /* ---- automatic A/V sync: the audio held back so that sound and picture of one moment of game time come
  * out together, from measured terms (no per-game or per-frame-rate tuning):
- *   picture: the game's update -> its flip (about one flip interval, display.c) + the flip -> this
+ *   picture: the game's update -> its flip (about one flip interval, display.c; a frame sooner with the
+ *            shorter display queue, gxm_sony.c, which a game slower than its frame rate leaves empty: the
+ *            sound is then that frame early) + the flip -> this
  *            window's submit (measured in the present loop) + the compositor and scan-out (1.5 display
  *            refreshes, the one estimated term)
  *   sound:   each port's own queue ahead of the new buffer + the device buffer (measured per buffer)
@@ -641,22 +649,24 @@ static int av_auto_delay(int port) {
 	extern float display_frame_period_ms(void);
 	static float bias = -1; if (bias < 0) bias = getenv("RECOMP_AV_BIAS_MS") ? (float)atof(getenv("RECOMP_AV_BIAS_MS")) : 10.0f;
 	float trim = (float)settings_int("audio_sync_trim_ms", 0);   /* settings.ini's fine-tune: the constant part no measurement covers (compositor, speakers, a game's pipeline depth) */
-	float target = display_frame_period_ms() + av_video_ms - av_audio_ms[port] + bias + trim;
+	extern int gxm_queue_cut(void);
+	float target = display_frame_period_ms() * (float)(1 - gxm_queue_cut()) + av_video_ms - av_audio_ms[port] + bias + trim;
 	if (target < 0) target = 0; if (target > 300) target = 300;
 	static float last_trim[8] = {-1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f, -1e9f};
 	int moved = trim != last_trim[port]; last_trim[port] = trim;   /* the fine-tune moved: apply it at once, whatever the size */
 	if (moved || av_applied[port] < 0 || target - (float)av_applied[port] > 5 || (float)av_applied[port] - target > 5) av_applied[port] = (int)(target + 0.5f);   /* else 5 ms hysteresis: each change is a small skip */
 	return av_applied[port];
 }
-void audio_output(int dev, const void *buf, uint32_t bytes) {
-	if (dev < 1 || dev > nstreams) return;
+int audio_output(int dev, const void *buf, uint32_t bytes) {   /* 0: not taken, the caller keeps the buffer's time itself */
+	if (dev < 1 || dev > nstreams) return 0;
 	SDL_AudioStream *s = streams[dev - 1];
+	static int stuck[8];   /* what the queue held when the device stopped taking from it (the pacing wait below); 0: it plays */
 	/* the overlay is open (the menu, a card, the touch card): the game is paused (display.c's vblank
 	 * wait parks it; see that file's comment), but a buffer already queued before the pause would
 	 * otherwise keep playing out -- drop this one and clear what's left so the pause is silent at
 	 * once, not a fraction of a second late */
 	if (overlay_game_paused()) {
-		SDL_ClearAudioStream(s);
+		SDL_ClearAudioStream(s); stuck[dev - 1] = 0;
 		/* and the game's audio thread waits the pause out with the rest of the game. Returned to at once, it ran its
 		 * sound system flat out for as long as the menu stayed open -- every voice and stream played on to its end
 		 * unheard (Killzone: three times real time over a session with menu visits; after them its streamed ambience
@@ -664,7 +674,11 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 		int b = sched_block_begin();
 		while (overlay_game_paused()) SDL_Delay(5);
 		if (b) sched_block_end();
-		return;
+		return 1;
+	}
+	if (stuck[dev - 1]) {
+		if (SDL_GetAudioStreamQueued(s) == stuck[dev - 1]) return 0;
+		stuck[dev - 1] = 0; fprintf(stderr, "    audio port %d: the output device plays again\n", dev - 1);
 	}
 	/* metrics.c's audio stats: a port that already held less than one buffer's worth when this
 	 * one arrives was about to run (or just ran) dry -- the best this path can tell about an
@@ -711,10 +725,16 @@ void audio_output(int dev, const void *buf, uint32_t bytes) {
 	static int depth = -1;
 	if (depth < 0) { depth = getenv("RECOMP_AUDIO_QUEUE") ? atoi(getenv("RECOMP_AUDIO_QUEUE")) : settings_int("audio_buffers", 1); if (depth < 1) depth = 1; if (depth > 4) depth = 4; }
 	if (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) {
-		int b = sched_block_begin();
-		while (SDL_GetAudioStreamQueued(s) > depth * (int)bytes + extra) SDL_Delay(1);
+		int b = sched_block_begin(), last = 0; uint64_t moved = now_us();
+		for (int q; (q = SDL_GetAudioStreamQueued(s)) > depth * (int)bytes + extra; SDL_Delay(1)) {
+			if (q != last) { last = q; moved = now_us(); }
+			else if (now_us() - moved > 500000) {   /* a device that is there and takes nothing (its driver restarted, or it changed state): waited for, the whole game stood still */
+				stuck[dev - 1] = q; fprintf(stderr, "    audio port %d: the output device takes no sound, the game goes on without\n", dev - 1); break;
+			}
+		}
 		if (b) sched_block_end();
 	}
+	return 1;
 }
 
 /* the GPU backend's frame: blitted (on the game thread) into one of three RGBA8 textures here, the
@@ -934,7 +954,7 @@ void window_input(uint32_t *b, uint8_t s[4]) {
 	if (cur_mode && !touchpad_active()) s[0] = s[1] = s[2] = s[3] = 128;
 	if (gesture_wanted()) s[2] = s[3] = 128;   /* a gesture window: the right stick flicks a swipe (window_touch_gesture_hint) */
 	if (twist_wanted() && !kbm_on) s[0] = s[1] = s[2] = s[3] = 128;   /* a twist: the sticks are its fingers (window_touch_twist_hint) */
-	if (tilt_section && (kbm_on || !pad_gyro)) s[0] = 128;   /* a tilt section: left/right is the tilt (A / D, a gyro-less pad's stick), not a step or a steer */
+	if (tilt_x && (kbm_on || !pad_gyro)) s[0] = 128;   /* a tilt section: left/right is the tilt (A / D, a gyro-less pad's stick), not a step or a steer */
 }
 /* a PS TV's pad (display.c: the "2" reads of port 1): the handheld's L and R are its L1 and R1, as a PS TV gives them to a
  * game that never asks; the other shoulder pair is its L2 and R2, and the stick clicks are there */
@@ -1018,6 +1038,37 @@ static int ensure_src_texture(uint32_t w, uint32_t h) {
 	return src_tex && xfer;
 }
 
+/* where the player left the window and how large, settings window_x, window_y, window_w, window_h and window_maximized:
+ * kept once a move or a resize has settled (place_save, the present loop), not of a full screen, minimised or maximised
+ * window; given back at the start inside the screen that still holds most of it, its title bar in sight, or centred */
+static uint64_t place_moved;   /* ticks of the last move not saved yet; 0: none */
+static void place_save(void) {
+	const SDL_WindowFlags now = SDL_GetWindowFlags(win);
+	place_moved = 0;
+	if (now & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) return;
+	settings_set_int("window_maximized", (now & SDL_WINDOW_MAXIMIZED) != 0);
+	if (!(now & SDL_WINDOW_MAXIMIZED)) {
+		int x, y, w, h;
+		if (!SDL_GetWindowPosition(win, &x, &y) || !SDL_GetWindowSize(win, &w, &h)) return;
+		settings_set_int("window_x", x); settings_set_int("window_y", y);
+		settings_set_int("window_w", w); settings_set_int("window_h", h);
+	}
+	settings_save();
+}
+static void place_restore(void) {
+	SDL_Rect r = {settings_int("window_x", 0), settings_int("window_y", 0), settings_int("window_w", 0), settings_int("window_h", 0)}, in;
+	int top = 0, left = 0, bottom = 0, right = 0;
+	if (settings_has("window_x") && r.w >= 320 && r.h >= 180 && SDL_GetDisplayUsableBounds(SDL_GetDisplayForRect(&r), &in)) {
+		SDL_GetWindowBordersSize(win, &top, &left, &bottom, &right);
+		in.x += left; in.y += top; in.w -= left + right; in.h -= top + bottom;
+		r.w = SDL_min(r.w, in.w); r.h = SDL_min(r.h, in.h);
+		r.x = SDL_clamp(r.x, in.x, in.x + in.w - r.w); r.y = SDL_clamp(r.y, in.y, in.y + in.h - r.h);
+		SDL_SetWindowSize(win, r.w, r.h);
+		SDL_SetWindowPosition(win, r.x, r.y);
+	} else SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	if (settings_int("window_maximized", 0)) SDL_MaximizeWindow(win);
+}
+
 /* run fn(arg) as the game; with a window, on its own thread while this one shows frames */
 void window_run(void *(*fn)(void *), void *arg) {
 	const char *hl = getenv("RECOMP_HEADLESS");
@@ -1044,7 +1095,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 #endif
 		SDL_Surface *icon = ip ? SDL_LoadPNG(ip) : NULL; if (icon) { SDL_SetWindowIcon(win, icon); SDL_DestroySurface(icon); }
 	}
-	SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	place_restore();
 	{ extern void *gfx_gpu_create_device(void); gpu = gfx_gpu_create_device(); }
 	if (gpu) {
 		/* a window started minimised (a shortcut set so) has no size and cannot be claimed: the game then drew nothing
@@ -1118,9 +1169,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 			/* fullscreen however it was entered or left -- the window's own button (macOS's green one), the OS's
 			 * shortcut, the menu -- is the setting: the next game starts the same way */
 			if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN || e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) swap_dirty = 1;
+			if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) fprintf(stderr, "window: full screen %s\n", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? "on" : "off");   /* (a report about it, issue 30, came with a log that didn't say when) */
 			if ((e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) && settings_int("fullscreen", 0) != (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)) {
 				settings_set_int("fullscreen", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN); settings_save();
 			}
+			if (e.type == SDL_EVENT_WINDOW_MOVED || e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_MAXIMIZED || e.type == SDL_EVENT_WINDOW_RESTORED) place_moved = SDL_GetTicks();
 			/* the overlay itself: always live, open or not, so it can always be reached and always
 			 * closed. Opening (or re-opening by the same gamepad combo) clears whatever buttons/touch
 			 * were down so the game never sees them as still held on resume. */
@@ -1137,12 +1190,16 @@ void window_run(void *(*fn)(void *), void *arg) {
 			 * events, which reached it only while it was open -- a pad connected during play then did nothing in the menu
 			 * (2026-11-30, the user's session: the pad joined at frame 2590, the menu opened with Select+Start ignored it) */
 			if ((e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) && !overlay_is_open() && !overlay_dialog_active()) overlay_process_event(&e);
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F11) window_set_fullscreen(!settings_int("fullscreen", 0));   /* as the launcher's Window mode row says */
 			/* exclusive while open: the menu gets every key/mouse/gamepad event instead of the game
 			 * (which is paused anyway -- display.c) */
 			if (overlay_is_open()) { overlay_process_event(&e); continue; }
 			/* the save-data dialog waiting on the player (overlay_dialog_active): it has the keys and the mouse;
 			 * the game is polling the dialog, not the pad */
 			if (overlay_dialog_active()) { overlay_process_event(&e); continue; }
+			/* closed: ImGui still sees a key let go. Escape closes the menu as it goes down: never seen to go up, it stayed held,
+			 * and its repeat closed the menu again right after the next F1 (issue 24; Enter on Resume did the same) */
+			if (e.type == SDL_EVENT_KEY_UP) overlay_process_event(&e);
 			/* closed: ImGui still sees the mouse (and the window's focus/enter/leave); a press or a move it has
 			 * claimed (the pointer over something of its own, as of the last frame drawn) never becomes a touch
 			 * below. A release always falls through: letting a touch go is never wrong (ImGui doesn't claim a
@@ -1160,7 +1217,6 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (menu_event(&e)) continue;   /* a game menu on screen: the D-pad, the arrows, Cross and Circle move and touch in it */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F12) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (F12)\n"); }
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F10) metrics_osd_cycle();
-			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F11) window_set_fullscreen(!settings_int("fullscreen", 0));   /* as the launcher's Window mode row says */
 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F5) {   /* a marker in the log: "that just happened" for a bug report (a doubled voice line, a glitch) */
 				static int n; n++; extern uint64_t display_frames(void);
 				fprintf(stderr, "user mark %d at frame %llu\n", n, (unsigned long long)display_frames());
@@ -1298,7 +1354,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (on && pstv) { kbm_used(); on = 0; }
 			static int said;
 			if (on != kbm_on) { extern uint64_t display_frames(void); fprintf(stderr, "    input: %s (%s%s, frame %llu)\n", on ? "keyboard and mouse" : "the controller", strcmp(mode, "auto") ? "Play with: " : "", strcmp(mode, "auto") ? mode : kbm_why[0] ? kbm_why : "start", (unsigned long long)display_frames()); }
-			if (on && !kbm_on && !said) { said = 1; overlay_toast_titled(game_text(GT_T_KBM), game_text(GT_KBM_HINT), 6.0); }
+			if (on && !kbm_on && !said) { said = 1; overlay_tip(game_text(GT_T_KBM), game_text(GT_KBM_HINT), 6.0); }
 			if (on != kbm_on) __atomic_add_fetch(&glyph_gen, 1, __ATOMIC_RELAXED);   /* the game's button glyphs: keys or the console's */
 			kbm_on = on;
 			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !overlay_is_open() && !overlay_dialog_active() && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && !(SDL_GetModState() & SDL_KMOD_ALT);
@@ -1415,7 +1471,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			} else twist_pad = 0;
 			twist_down = twist_pad || twist_drag;
 			static int was, shown;   /* the prompt, the first few valves of a session */
-			if (w && !was && shown < 3) { shown++; overlay_toast_titled(game_text(GT_T_TWIST), game_text(kbm_on ? GT_TWIST_KBM : GT_TWIST_PAD), 4.0); }
+			if (w && !was && shown < 3) { shown++; overlay_tip(game_text(GT_T_TWIST), game_text(kbm_on ? GT_TWIST_KBM : GT_TWIST_PAD), 4.0); }
 			if (!w && was) fprintf(stderr, "    touch twist: the game stopped asking for it\n");
 			was = w;
 		}
@@ -1428,7 +1484,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if (inflight < 16) busy_since = 0; else if (!busy_since) busy_since = t;
 			static int burst; if (t - win_t >= 500000) { burst = total_ms - win_total > 150; win_t = t; win_total = total_ms; }
 			if (wait_ms > 300 || burst || (busy_since && t - busy_since > 1000000))
-				overlay_toast_titled(game_text(GT_T_COMPILING), game_text(GT_COMPILING), 0.6);
+				overlay_tip(game_text(GT_T_COMPILING), game_text(GT_COMPILING), 0.6);
 		}
 		{	/* the bumper cursor: either stick moves it (both add up), full deflection crossing the panel's
 			 * width in about 1.3 s times the "touch_cursor_speed" setting; a small deadzone each keeps it still at rest */
@@ -1497,7 +1553,8 @@ void window_run(void *(*fn)(void *), void *arg) {
 			}
 			was_open = open;
 		}
-		{ const int quit = overlay_wants_quit(); if (quit) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); extern void plat_pass_foreground(void); plat_pass_foreground(); _exit(quit == 2 ? 3 : 0); } }   /* (3: the launcher that started it closes too) */
+		if (place_moved && SDL_GetTicks() - place_moved > 300) place_save();
+		{ const int quit = overlay_wants_quit(); if (quit) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); extern void plat_pass_foreground(void); plat_pass_foreground(); _exit(quit == 2 ? 6 : 0); } }   /* (6: the launcher that started it closes too; not 3, the game out of memory in main.c) */
 		if (overlay_wants_capture()) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (overlay)\n"); }
 
 
@@ -1512,6 +1569,11 @@ void window_run(void *(*fn)(void *), void *arg) {
 			const uint64_t period = (uint64_t)(1e6 / (dm && dm->refresh_rate > 1 ? dm->refresh_rate : 60.0f));
 			while (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && now_us() - last_paced_us < period) SDL_DelayPrecise(250000);
 			last_paced_us = now_us();
+			/* the same picture again only for what moves on top of it, or 30 times a second at least: a 180 Hz display showed each frame of
+			 * a 40 fps scene four or five times, and the game's thread waits for the renderer's lock through each one (below) */
+			static uint64_t shown_us;
+			if (!__atomic_load_n(&gnew, __ATOMIC_ACQUIRE) && !__atomic_load_n(&new_frame, __ATOMIC_ACQUIRE) && !overlay_is_open() && !overlay_dialog_active() && !swap_dirty && last_paced_us - shown_us < 33000) continue;
+			shown_us = last_paced_us;
 		}
 		uint64_t t_blit0 = now_us();
 		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu);
@@ -1549,6 +1611,9 @@ void window_run(void *(*fn)(void *), void *arg) {
 		uint64_t t_blit2 = now_us();
 		if (wlock && !hold_swap) gfx_lock_enter();
 		if (got_swap && ww && wh) { win_pw = ww; win_ph = wh; }
+		if (!got_swap) { static int told; if (told < 10) { told++; fprintf(stderr, "window: no swapchain image (%s)\n", SDL_GetError()); } }
+		static int refused; refused = swap || (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) ? 0 : refused + 1;
+		if (refused) swap_dirty = 1;   /* the next acquire makes the swapchain again (cmake/patch_sdl.cmake) */
 		/* the frame to show, picked after the drawable wait: whatever the game flipped while this loop
 		 * waited for vsync goes out now, not a refresh later */
 		pthread_mutex_lock(&lock);
@@ -1629,6 +1694,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 		}
 		frame_fence[frame_fi] = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd); frame_fi = (frame_fi + 1) % 3;   /* vsync via the swapchain paces this loop; the fence is for the poll above, frames_in_flight on */
 		if (wlock) gfx_lock_leave();
+		if (refused > 3) SDL_Delay(100);   /* a driver that keeps refusing: a swapchain made at every frame left the game 10-20 fps */
 		uint64_t t_blit3 = now_us();
 		{	/* each newly shown GPU frame: the flip -> submit time, plus the compositor and scan-out estimate,
 			 * into the automatic A/V sync's picture term (av_video_ms); RECOMP_LATENCY_LOG=1 prints the
