@@ -57,7 +57,8 @@ supported). Automatic follows Windows' language.
 
 Your saves (`saves`) and the logs (`logs`) are in **`Documents\abyssport`**; the launcher's About page opens both.
 Updates and uninstalling never touch them. To keep them next to `abyssport.exe` instead (a USB stick, say), create an
-empty file named `portable.txt` there before you play. Up to 0.1.2 the saves were inside the game's folder
+empty file named `portable.txt` there before you play. The launcher's Settings, Game makes backups of the saves
+(`saves_backup`, next to them) and puts one back. Up to 0.1.2 the saves were inside the game's folder
 (`game\library\decrypted\PCSA00029\recomp\fs\savedata0`): the first start of 0.1.3 copies them to
 `Documents\abyssport\saves`, checks the copy and leaves the old ones where they were.
 

@@ -36,6 +36,9 @@
   as before.
 - **A crash is said at once**: when the game crashes, the launcher comes back with a notice that offers to report it,
   over its first page, which had it on a line. From RecompLauncher, where Play starts the game by itself, the line stays.
+- **Backups of your saves**, in the launcher's Settings, Game. Back up copies them into a numbered folder of
+  `saves_backup`, next to `saves`, and checks the copy; Restore puts one back, and the saves it replaces become a backup
+  themselves. Not in the F1 menu, as the game has its saves open.
 
 ### Changed
 

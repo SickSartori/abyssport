@@ -231,6 +231,10 @@ add_test(NAME settings COMMAND settings_test)
 add_executable(user_names_test tests/user_names_test.cpp)
 target_include_directories(user_names_test PRIVATE src/core src/launcher)
 add_test(NAME user_names COMMAND user_names_test)
+# the launcher's copies of the saves
+add_executable(saves_backup_test tests/saves_backup_test.cpp)
+target_include_directories(saves_backup_test PRIVATE src/launcher)
+add_test(NAME saves_backup COMMAND saves_backup_test)
 
 # The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
 find_package(Python3 COMPONENTS Interpreter)

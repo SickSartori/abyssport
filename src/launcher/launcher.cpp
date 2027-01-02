@@ -22,10 +22,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -58,6 +60,7 @@
 #endif
 #include "crash_report.h"
 #include "game_texts.h"
+#include "saves_backup.h"
 #include "update_check.h"
 #ifndef ABYSS_LAUNCHER_IN_GAME
 #include <winhttp.h>
@@ -923,6 +926,15 @@ private:
     void setup_rows();
     void cancel_setup();
     void update_row();
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    // The copies of the saves (saves_backup.h), read again after each change.
+    void read_saves();
+    void saves_rows();
+    bool button_row(const char* heading, const char* detail, const char* label, const char* id);
+    std::vector<saves_backup::Backup> backups_;
+    fs::file_time_type saves_newest_ = fs::file_time_type::min();
+    std::string saves_line_, restore_line_;   // what the last copy or restore did
+#endif
     bool update_available();
     void page_update();
     void frame(float now, float dt);
@@ -1231,6 +1243,9 @@ bool Launcher::start() {
     load_fonts();
     std::srand(static_cast<unsigned>(SDL_GetPerformanceCounter()));   // (which of our backgrounds, and the dust)
     load_art();
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    read_saves();
+#endif
     // The first time: Enhanced, as the other ports start (the game alone starts on its own defaults), unless a style
     // key was already set from outside (RecompLauncher's settings).
     const bool style_key_set = std::any_of(std::begin(kStyleValues), std::end(kStyleValues), [](const StyleValue& v) { return settings_has(v.key); });
@@ -1486,7 +1501,7 @@ void Launcher::remove_old_layout() {
 
 // Saves from 0.1.2 and before, in the game's own folder (<recomp>/fs/savedata0): copied to the player's folder the first
 // time, when it has none, and compared file by file before the copy is used; the old ones stay where they were (nothing is
-// lost if anything goes wrong). Into a folder under another name first, so a copy cut short never looks like the saves.
+// lost if anything goes wrong).
 bool Launcher::copy_old_saves() {
     saves_note_.clear();
     if (data_directory_.empty() || !game_ready_) return true;
@@ -1495,23 +1510,7 @@ bool Launcher::copy_old_saves() {
     if (has_files(saves) || !has_files(old)) return true;   // (done before, or nothing to copy)
     // an empty new folder (About's button, or made by hand) is not the saves: it goes, so the copy can take its name
     fs::remove_all(saves, error);
-    fs::path partial = saves;
-    partial += ".copying";
-    fs::remove_all(partial, error);
-    fs::create_directories(saves.parent_path(), error);   // (the player's folder, on its first use)
-    error.clear();
-    fs::copy(old, partial, fs::copy_options::recursive, error);
-    bool same = !error;
-    for (fs::recursive_directory_iterator it(old, error), end; same && !error && it != end; it.increment(error)) {
-        if (!it->is_regular_file(error)) continue;
-        const fs::path copy = partial / fs::relative(it->path(), old, error);
-        std::ifstream a(it->path(), std::ios::binary), b(copy, std::ios::binary);
-        same = a && b && std::equal(std::istreambuf_iterator<char>(a), std::istreambuf_iterator<char>(), std::istreambuf_iterator<char>(b));
-    }
-    if (same && !error) fs::rename(partial, saves, error);
-    if (!same || error) {
-        std::error_code ignored;
-        fs::remove_all(partial, ignored);
+    if (!saves_backup::copy_checked(old, saves)) {
         saves_note_ = "saves: the copy of " + old.string() + " to " + saves.string() + " failed or did not match: this run uses the old folder\n";
         return false;
     }
@@ -1958,6 +1957,9 @@ void Launcher::start_game() {
     SDL_RaiseWindow(window_);
     SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
     settings_load((game_directory_ / "settings.ini").string().c_str());  // what the in-game menu changed
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    read_saves();
+#endif
     start_time_ = page_since_ = static_cast<float>(ImGui::GetTime());
 }
 
@@ -2363,6 +2365,63 @@ void Launcher::style_row() {
     if (segmented("style", t.style_names, 3, &current, nullptr, 400)) apply_style(current);
 }
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+void Launcher::read_saves() {
+    backups_ = saves_backup::list(data_directory_);
+    saves_newest_ = saves_backup::newest_file(saves_in_use());
+}
+
+bool Launcher::button_row(const char* heading, const char* detail, const char* label, const char* id) {
+    row(heading, detail);
+    const float width = measure(body_bold_, px(18), label).x + px(28);
+    const bool pressed = small_button(label, ImVec2(origin_.x + panel_width_ - width, origin_.y + cursor_ + px(8)), id);
+    cursor_ += px(58) + row_extra_;
+    row_extra_ = 0;
+    list_->AddLine(ImVec2(origin_.x, origin_.y + cursor_ - px(6)), ImVec2(origin_.x + panel_width_, origin_.y + cursor_ - px(6)), fade(IM_COL32(255, 255, 255, 16)));
+    return pressed;
+}
+
+void Launcher::saves_rows() {
+    const auto date = [](fs::file_time_type time) {
+        const std::time_t when = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(time - fs::file_time_type::clock::now()));
+        char text[32] = {};
+        if (const std::tm* local = std::localtime(&when)) std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", local);
+        return std::string(text);
+    };
+    const auto done = [](const char* format, int number) {
+        char line[96];
+        std::snprintf(line, sizeof(line), format, number);
+        return std::string(line);
+    };
+    const char* failed = in_language("It could not be copied: close what uses the saves and try again", "Copia non riuscita: chiudi chi usa i salvataggi e riprova",
+                                     "Não foi possível copiar: feche o que usa os saves e tente de novo", "No se pudo copiar: cierra lo que usa las partidas y prueba otra vez");
+    if (saves_newest_ != fs::file_time_type::min()) {
+        const std::string last = in_language("Last save: ", "Ultimo salvataggio: ", "Último save: ", "Última partida guardada: ") + date(saves_newest_);
+        if (button_row(in_language("Back up the saves", "Copia dei salvataggi", "Cópia dos saves", "Copia de las partidas"),
+                       saves_line_.empty() ? last.c_str() : saves_line_.c_str(), in_language("Back up", "Copia", "Copiar", "Copiar"), "##saves_copy")) {
+            const int made = saves_backup::make(data_directory_, saves_in_use());
+            saves_line_ = made ? done(in_language("Backup %d made", "Copia %d fatta", "Cópia %d feita", "Copia %d hecha"), made) : failed;
+            restore_line_.clear();
+            read_saves();
+        }
+    }
+    if (backups_.empty()) return;
+    row(in_language("Restore a backup", "Ripristina una copia", "Restaurar uma cópia", "Restaurar una copia"),
+        !restore_line_.empty() ? restore_line_.c_str() : in_language("The current ones become a backup", "Quelli attuali diventano una copia", "Os atuais viram uma cópia", "Las actuales pasan a ser una copia"));
+    std::vector<std::string> labels = {in_language("Choose", "Scegli", "Escolher", "Elegir")};
+    for (const saves_backup::Backup& backup : backups_) labels.push_back(std::to_string(backup.number) + " \xC2\xB7 " + date(backup.newest));
+    std::vector<const char*> items;
+    for (const std::string& label : labels) items.push_back(label.c_str());
+    int chosen = 0;
+    if (combo("##saves_restore", items.data(), static_cast<int>(items.size()), &chosen) && chosen > 0) {
+        const int number = backups_[chosen - 1].number;
+        restore_line_ = saves_backup::restore(data_directory_, saves_directory(), number) ? done(in_language("Backup %d restored", "Copia %d ripristinata", "Cópia %d restaurada", "Copia %d restaurada"), number) : failed;
+        saves_line_.clear();
+        read_saves();
+    }
+}
+#endif
+
 // --- pages ---
 
 void Launcher::page_play() {
@@ -2499,6 +2558,9 @@ void Launcher::page_settings() {
                 settings_save();
             }
         }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        saves_rows();   // (not in the game's menu: the game has its saves open)
+#endif
     } else {
         row(t.volume, nullptr);
         number("volume", 1.0f, 0, 1, "%.2f");

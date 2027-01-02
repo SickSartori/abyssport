@@ -62,7 +62,9 @@ Version 0.1.2 and before kept the saves inside the game's folder
 you play this version, the launcher copies them to Documents\abyssport
 \saves and checks the copy; the old ones stay where they were.
 
-To back up your progress, copy the saves folder.
+To back up your progress: the launcher's Settings, Game, Back up. The
+copies are in the saves_backup folder, next to saves, and Restore puts
+one back.
 
 Portable mode: to keep saves and logs next to abyssport.exe instead (a
 USB stick, say), create an empty file named portable.txt in the same
