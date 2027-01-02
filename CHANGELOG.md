@@ -48,6 +48,8 @@
 - **Music in the launcher**: the theme of the game's own menu, read from your copy, as none of it is in the package; so it
   starts once the game is ready. It stops before the game starts and while the window is minimised. Launcher music, in
   Settings, Audio, sets how loud it is, and 0 turns it off.
+- **The game's window comes back where you left it**, as large as it was, or maximised. If that screen is gone, it opens
+  whole on another.
 
 ### Changed
 

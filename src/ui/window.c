@@ -1038,6 +1038,37 @@ static int ensure_src_texture(uint32_t w, uint32_t h) {
 	return src_tex && xfer;
 }
 
+/* where the player left the window and how large, settings window_x, window_y, window_w, window_h and window_maximized:
+ * kept once a move or a resize has settled (place_save, the present loop), not of a full screen, minimised or maximised
+ * window; given back at the start inside the screen that still holds most of it, its title bar in sight, or centred */
+static uint64_t place_moved;   /* ticks of the last move not saved yet; 0: none */
+static void place_save(void) {
+	const SDL_WindowFlags now = SDL_GetWindowFlags(win);
+	place_moved = 0;
+	if (now & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) return;
+	settings_set_int("window_maximized", (now & SDL_WINDOW_MAXIMIZED) != 0);
+	if (!(now & SDL_WINDOW_MAXIMIZED)) {
+		int x, y, w, h;
+		if (!SDL_GetWindowPosition(win, &x, &y) || !SDL_GetWindowSize(win, &w, &h)) return;
+		settings_set_int("window_x", x); settings_set_int("window_y", y);
+		settings_set_int("window_w", w); settings_set_int("window_h", h);
+	}
+	settings_save();
+}
+static void place_restore(void) {
+	SDL_Rect r = {settings_int("window_x", 0), settings_int("window_y", 0), settings_int("window_w", 0), settings_int("window_h", 0)}, in;
+	int top = 0, left = 0, bottom = 0, right = 0;
+	if (settings_has("window_x") && r.w >= 320 && r.h >= 180 && SDL_GetDisplayUsableBounds(SDL_GetDisplayForRect(&r), &in)) {
+		SDL_GetWindowBordersSize(win, &top, &left, &bottom, &right);
+		in.x += left; in.y += top; in.w -= left + right; in.h -= top + bottom;
+		r.w = SDL_min(r.w, in.w); r.h = SDL_min(r.h, in.h);
+		r.x = SDL_clamp(r.x, in.x, in.x + in.w - r.w); r.y = SDL_clamp(r.y, in.y, in.y + in.h - r.h);
+		SDL_SetWindowSize(win, r.w, r.h);
+		SDL_SetWindowPosition(win, r.x, r.y);
+	} else SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	if (settings_int("window_maximized", 0)) SDL_MaximizeWindow(win);
+}
+
 /* run fn(arg) as the game; with a window, on its own thread while this one shows frames */
 void window_run(void *(*fn)(void *), void *arg) {
 	const char *hl = getenv("RECOMP_HEADLESS");
@@ -1064,7 +1095,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 #endif
 		SDL_Surface *icon = ip ? SDL_LoadPNG(ip) : NULL; if (icon) { SDL_SetWindowIcon(win, icon); SDL_DestroySurface(icon); }
 	}
-	SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	place_restore();
 	{ extern void *gfx_gpu_create_device(void); gpu = gfx_gpu_create_device(); }
 	if (gpu) {
 		/* a window started minimised (a shortcut set so) has no size and cannot be claimed: the game then drew nothing
@@ -1142,6 +1173,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			if ((e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) && settings_int("fullscreen", 0) != (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)) {
 				settings_set_int("fullscreen", e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN); settings_save();
 			}
+			if (e.type == SDL_EVENT_WINDOW_MOVED || e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_MAXIMIZED || e.type == SDL_EVENT_WINDOW_RESTORED) place_moved = SDL_GetTicks();
 			/* the overlay itself: always live, open or not, so it can always be reached and always
 			 * closed. Opening (or re-opening by the same gamepad combo) clears whatever buttons/touch
 			 * were down so the game never sees them as still held on resume. */
@@ -1521,6 +1553,7 @@ void window_run(void *(*fn)(void *), void *arg) {
 			}
 			was_open = open;
 		}
+		if (place_moved && SDL_GetTicks() - place_moved > 300) place_save();
 		{ const int quit = overlay_wants_quit(); if (quit) { extern void host_summary(const char *why); extern void gfx_gpu_quit(void); host_summary("window closed"); gfx_gpu_quit(); extern void plat_pass_foreground(void); plat_pass_foreground(); _exit(quit == 2 ? 6 : 0); } }   /* (6: the launcher that started it closes too; not 3, the game out of memory in main.c) */
 		if (overlay_wants_capture()) { extern void gfxcap_request(void); gfxcap_request(); fprintf(stderr, "capture requested (overlay)\n"); }
 

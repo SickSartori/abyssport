@@ -44,6 +44,7 @@
  *   online_id     np.c        the player's name online, after "ntv_" (at most 10 letters, digits, '-' or '_'; empty:
  *                             a tag of this install's own)
  *   fullscreen    window.c    0 | 1                     also kept when the window's own button (or the OS) changes it
+ *   window_x, window_y, window_w, window_h, window_maximized   window.c   where the player left the game's window
  *   osd           metrics.c   0 | 1 | 2                 the F10 overlay's level
  *   launcher_music launcher.cpp   0..100 (default 70)   how loud the game's theme plays in the launcher, 0 off
  *   view_distance hooks.c     1..3 (default 1, the game's own): how much further faded-out scenery reaches
