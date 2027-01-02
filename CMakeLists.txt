@@ -246,7 +246,8 @@ endif()
 # played on a PC); Play starts abyss. In the look of mc3port's and sm2port's launchers, on SDL3. A window program:
 # no console behind it.
 add_executable(abyssport WIN32 src/launcher/launcher.cpp res/utf8.rc src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
-target_include_directories(abyssport PRIVATE src/core src/platform "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(abyssport PRIVATE src/core src/platform "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/generated"
+    "${sdl3_SOURCE_DIR}/src/video/khronos")   # (Vulkan's headers)
 target_compile_options(abyssport PRIVATE -w)
 # (ABYSS_RC_LAUNCHER: res/utf8.rc's version information names the launcher, not the game)
 target_compile_definitions(abyssport PRIVATE ABYSS_VERSION="${PROJECT_VERSION}" ABYSS_RC_LAUNCHER)

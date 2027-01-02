@@ -39,6 +39,7 @@
 - **Backups of your saves**, in the launcher's Settings, Game. Back up copies them into a numbered folder of
   `saves_backup`, next to `saves`, and checks the copy; Restore puts one back, and the saves it replaces become a backup
   themselves. Not in the F1 menu, as the game has its saves open.
+- **Your PC**, on the launcher's first page: the graphics card the game will use, the screen and its refresh rate.
 
 ### Changed
 
@@ -74,6 +75,9 @@
   id yet, so nothing changes there for now.
 - **The launcher names all three copies it takes** where it asks for yours, on a line that fits: PCSF00001, which has
   played since 0.1.3, was missing.
+- **Enhanced suits the graphics card**: on graphics built into the processor it now sets an internal resolution of 2x at
+  most and the reduced world: 59 frames per second instead of 32 in two scenes on an Intel laptop. It counts at the
+  first start and when you choose Enhanced: the settings you already have stay as they are.
 
 ### Fixed
 

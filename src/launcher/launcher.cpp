@@ -64,6 +64,9 @@
 #include "update_check.h"
 #ifndef ABYSS_LAUNCHER_IN_GAME
 #include <winhttp.h>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan_core.h>   // (SDL's copy: game_card)
+#include <SDL3/SDL_vulkan.h>
 #endif
 
 extern "C" {
@@ -885,15 +888,50 @@ constexpr MouseBind kMouseBinds[5] = {{"mouse_left", "r"}, {"mouse_right", "l"},
 // --- styles: what Original and Enhanced set (mc3port's launcher_style.h, with text values) ---
 
 struct StyleValue {
-    const char *key, *original, *enhanced, *runtime;  // "auto": the resolution that fills the screen; runtime: what the game uses when the key is not set
+    const char *key, *original, *enhanced, *runtime;  // "auto": the resolution that fills the screen, "card": for the graphics card (enhanced_value); runtime: what the game uses when the key is not set
 };
 constexpr StyleValue kStyleValues[] = {
     {"frame_rate", "30", "30", "30"},  {"aspect_ratio", "native", "native", "native"}, {"render_scale", "1", "auto", "1"},
-    {"full_res_world", "1", "1", "1"},
+    {"full_res_world", "1", "card", "1"},
     {"anisotropy", "1", "16", "16"},   {"fsr", "0", "0", "0"},                    {"post_aa", "0", "1", "1"},
     {"sharpen", "0", "0.35", "0.35"},    {"ssao", "0", "1", "1"},                   {"shadow_filter", "0", "1", "1"},
 };
 enum { kStyleOriginal, kStyleEnhanced, kStyleCustom };
+
+#ifndef ABYSS_LAUNCHER_IN_GAME
+struct GraphicsCard {
+    std::string name;
+    bool integrated = false;   // a chip that shares the PC's memory
+};
+// The card the game will draw with: the one SDL picks on Vulkan (a card of its own before an integrated chip, the first of
+// them), not this window's, which opens on Direct3D 12, nor the screen's (on a laptop often the integrated one).
+GraphicsCard game_card() {
+    GraphicsCard card;
+    if (!SDL_Vulkan_LoadLibrary(nullptr)) return card;
+    const auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+    const auto create = reinterpret_cast<PFN_vkCreateInstance>(get(nullptr, "vkCreateInstance"));
+    VkInstanceCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    VkInstance instance = nullptr;
+    if (create && create(&info, nullptr, &instance) == VK_SUCCESS) {
+        const auto list = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(get(instance, "vkEnumeratePhysicalDevices"));
+        const auto read = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(get(instance, "vkGetPhysicalDeviceProperties"));
+        VkPhysicalDevice devices[8];
+        uint32_t count = 8;
+        if (list(instance, &count, devices) < 0) count = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            VkPhysicalDeviceProperties now = {};
+            read(devices[i], &now);
+            const bool own = now.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+            if (!own && now.deviceType != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) continue;
+            if (card.name.empty() || (own && card.integrated)) card = {now.deviceName, !own};
+        }
+        reinterpret_cast<PFN_vkDestroyInstance>(get(instance, "vkDestroyInstance"))(instance, nullptr);
+    }
+    SDL_Vulkan_UnloadLibrary();
+    return card;
+}
+#endif
 
 class Launcher {
 public:
@@ -1012,7 +1050,8 @@ private:
     void style_row();
     int style() const;
     void apply_style(int style);
-    std::string auto_scale() const;
+    std::string enhanced_value(const StyleValue& value, bool integrated) const;
+    bool integrated_card() const;
     // A setting on a segmented control: the values in `values`, the labels beside them.
     void choice(const char* key, const char* def, const char* const* values, const char* const* labels, int count,
                 const char* const* details = nullptr, float wide = 0);
@@ -1133,6 +1172,9 @@ private:
     bool row_marked_ = false;
     ImVec2 row_a_{}, row_b_{};
 
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    GraphicsCard card_;
+#endif
     ImDrawList* list_ = nullptr;
     ImVec2 origin_;  // panel content top left
     float panel_width_ = 0, cursor_ = 0, row_extra_ = 0;
@@ -1195,6 +1237,9 @@ bool Launcher::start() {
         SDL_SetError(T().no_vulkan, graphics_card().c_str());
         return false;
     }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    card_ = game_card();
+#endif
 
     float display_scale = 1;
     SDL_Rect bounds = {0, 0, 1920, 1080};
@@ -1891,6 +1936,9 @@ void Launcher::start_game() {
     }
     // The player's folder (find_data_directory): the saves there (apputil.c RECOMP_SAVEDATA), copied from the game's folder
     // the first time; the game's menu opens the same folder (ABYSS_DATA_DIR).
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    SetEnvironmentVariableA("ABYSS_CARD_INTEGRATED", card_.integrated ? "1" : nullptr);
+#endif
     const bool saves_copied = copy_old_saves();
     SetEnvironmentVariableW(L"ABYSS_DATA_DIR", data_directory_.empty() ? nullptr : data_directory_.c_str());
     SetEnvironmentVariableW(L"RECOMP_SAVEDATA", data_directory_.empty() || !saves_copied ? nullptr : saves_directory().c_str());
@@ -2319,13 +2367,24 @@ void Launcher::number(const char* key, float def, float minimum, float maximum, 
     }
 }
 
-// The internal resolution that fills the screen: the game draws 544 lines.
-std::string Launcher::auto_scale() const {
+// What Enhanced sets: the resolution that fills the screen (the game draws 544 lines), but on an integrated chip 2x at most
+// and the world reduced -- on an Intel Core Ultra's (2 Jan 2027) 2x with the full world made 32 fps, reduced 59.
+std::string Launcher::enhanced_value(const StyleValue& value, bool integrated) const {
+    if (!std::strcmp(value.enhanced, "card")) return integrated ? "0" : "1";
+    if (std::strcmp(value.enhanced, "auto")) return value.enhanced;
     int lines = 1080;
     SDL_Rect bounds;
     const SDL_DisplayID display = window_ ? SDL_GetDisplayForWindow(window_) : SDL_GetPrimaryDisplay();
     if (display && SDL_GetDisplayBounds(display, &bounds)) lines = bounds.h;
-    return std::to_string(std::clamp(static_cast<int>(std::ceil(lines / 544.0 - 0.05)), 1, 6));
+    return std::to_string(std::clamp(static_cast<int>(std::ceil(lines / 544.0 - 0.05)), 1, integrated ? 2 : 6));
+}
+
+bool Launcher::integrated_card() const {
+#ifdef ABYSS_LAUNCHER_IN_GAME
+    return std::getenv("ABYSS_CARD_INTEGRATED") != nullptr;   // (the launcher's word: start_game)
+#else
+    return card_.integrated;
+#endif
 }
 
 int Launcher::style() const {
@@ -2334,12 +2393,11 @@ int Launcher::style() const {
     for (const StyleValue& value : kStyleValues) {
         const std::string text_now = setting(value.key, value.runtime);
         const double now = std::atof(text_now.c_str());
-        const std::string wanted_enhanced = std::strcmp(value.enhanced, "auto") ? value.enhanced : auto_scale();
         const auto same = [&](const std::string& wanted) {
             return text_now == wanted || (std::isdigit(static_cast<unsigned char>(wanted[0])) && std::fabs(now - std::atof(wanted.c_str())) < 0.001);
         };
         original = original && same(value.original);
-        enhanced = enhanced && same(wanted_enhanced);
+        enhanced = enhanced && (same(enhanced_value(value, integrated_card())) || same(enhanced_value(value, false)));   // (what 0.1.3 set on every card too)
     }
     return original ? kStyleOriginal : enhanced ? kStyleEnhanced : kStyleCustom;
 }
@@ -2348,8 +2406,7 @@ void Launcher::apply_style(int chosen) {
     settings_set_int("launcher_style_custom", chosen == kStyleCustom);
     if (chosen != kStyleCustom) {
         for (const StyleValue& value : kStyleValues) {
-            const char* wanted = chosen == kStyleOriginal ? value.original : value.enhanced;
-            settings_set_str(value.key, std::strcmp(wanted, "auto") ? wanted : auto_scale().c_str());
+            settings_set_str(value.key, chosen == kStyleOriginal ? value.original : enhanced_value(value, integrated_card()).c_str());
         }
     }
     settings_save();
@@ -2461,6 +2518,17 @@ void Launcher::page_play() {
         chosen_copy_.clear();
     }
     if (!program_ready_) status(false, t.program_missing, t.program_missing_detail, nullptr, "##program", true);
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (!card_.name.empty()) {
+        std::string line = card_.name;
+        if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window_))) {
+            char screen[64];
+            std::snprintf(screen, sizeof(screen), " \xC2\xB7 %dx%d \xC2\xB7 %.0f Hz", mode->w, mode->h, mode->refresh_rate);
+            line += screen;
+        }
+        status(true, in_language("Your PC", "Il tuo PC", "Seu PC", "Tu PC"), line.c_str(), nullptr, "##pc");
+    }
+#endif
     status(pad_connected_, pad_connected_ ? t.pad_on : t.pad_off, pad_connected_ ? t.pad_on_detail : t.pad_off_detail, nullptr, "##pad");
     const int current = style();
     const std::string heading = std::string(t.style) + ": " + t.style_names[current];
