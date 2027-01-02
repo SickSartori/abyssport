@@ -1848,6 +1848,10 @@ static void fsr_lo_scale(uint8_t *sx, uint8_t *sy) {   /* the internal scale, it
 static TargetEntry *get_target_at(const GfxTarget *t, uint8_t sx, uint8_t sy);
 static TargetEntry *get_target(const GfxTarget *t) {
 	uint8_t sx, sy; target_scale(t->width, t->height, &sx, &sy);
+	/* the small HDR targets a glow is made in (Uncharted: 180x102, then a 256x512 atlas of 128x64 blurs) stay at the game's own
+	 * size: the blur's taps sit between two of its texels to average them, and on a target n times finer fall on one of the n --
+	 * dark stripes or a grid, 17 pixels apart at 1080p, in the glow around the lamps */
+	if (target_kind(t->format) == TK_F16 && t->stride <= 256) sx = sy = 1;
 	if (fsr_upscaling() && t->data == fsr_lo.addr && t->stride == fsr_lo.w && t->height == fsr_lo.h) fsr_lo_scale(&sx, &sy);
 	return get_target_at(t, sx, sy);
 }

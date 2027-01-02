@@ -111,6 +111,9 @@
   wait for each dab. With that state forced on an NVIDIA laptop, fast strokes on a rubbing in the village ran at 22 to
   34 frames per second and now stay at 60, as slow ones already did there; the finished rubbing, its page in the journal
   and the save are the same. The player who saw it, on a Radeon RX 7600, now has 60 all through a rubbing.
+- **Dark stripes or a grid in the glow around lamps**, at a render scale of 2x and above: the game blurs its glow in
+  very small pictures, and those were enlarged like everything else, which the blur isn't made for. They now keep the
+  game's own size, and the glow looks as it does at 1x; the rest of the picture is as sharp as before.
 - **The F1 menu could close by itself as soon as it opened** (issue 24), until Alt+Tab: closed with Escape, or with Enter
   on Resume, it never learned that the key had been let go, took it as still held and closed again at the next F1. F11
   now also works while the menu is open.
