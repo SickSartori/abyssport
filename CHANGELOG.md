@@ -78,6 +78,9 @@
 - **Enhanced suits the graphics card**: on graphics built into the processor it now sets an internal resolution of 2x at
   most and the reduced world: 59 frames per second instead of 32 in two scenes on an Intel laptop. It counts at the
   first start and when you choose Enhanced: the settings you already have stay as they are.
+- **Report a problem opens a form** on GitHub with the version, your copy's code, how you installed abyssport, Windows'
+  version, the graphics card and, after a crash, where it happened already written. You add what you were doing and the
+  log, read it and send it. RecompLauncher's page of the game has a button for the logs' folder too.
 
 ### Fixed
 

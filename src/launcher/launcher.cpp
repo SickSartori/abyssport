@@ -1148,6 +1148,8 @@ private:
     void check_crash() { if (game_ready_) crash_ready_ = crash_report::make(logs_directory(), crash_summary_) || crash_ready_; }
     void show_log();
     void report_problem();
+    std::string install_kind() const;
+    std::string card_name() const;
     std::vector<std::string> game_languages_;   // the copy's (game_language)
     UpdateCheck updates_;
     std::thread update_thread_;
@@ -1936,6 +1938,9 @@ void Launcher::start_game() {
     }
     // The player's folder (find_data_directory): the saves there (apputil.c RECOMP_SAVEDATA), copied from the game's folder
     // the first time; the game's menu opens the same folder (ABYSS_DATA_DIR).
+    SetEnvironmentVariableA("ABYSS_INSTALL_KIND", install_kind().c_str());   // (the menu's Report a problem)
+    SetEnvironmentVariableA("ABYSS_CARD_NAME", card_name().c_str());
+    SetEnvironmentVariableA("ABYSS_COPY", title_id_.c_str());
 #ifndef ABYSS_LAUNCHER_IN_GAME
     SetEnvironmentVariableA("ABYSS_CARD_INTEGRATED", card_.integrated ? "1" : nullptr);
 #endif
@@ -3229,6 +3234,21 @@ void Launcher::show_log() {
 
 // A new issue with the version, how it was started and, after a crash, the crash in a few lines; the log to attach is
 // shown too. Sending stays with the player, signed in on GitHub.
+std::string Launcher::install_kind() const {
+    if (const char* told = std::getenv("ABYSS_INSTALL_KIND")) return told;
+    if (std::getenv("RECOMPLAUNCHER") || std::getenv("ABYSS_LAUNCHER_PLAY")) return "RecompLauncher";
+    std::error_code error;
+    return !fs::exists(exe_directory_ / "portable.txt", error) && fs::exists(exe_directory_ / "unins000.exe", error) ? "Installer" : "Portable zip";
+}
+
+std::string Launcher::card_name() const {
+    if (const char* told = std::getenv("ABYSS_CARD_NAME")) return told;
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (!card_.name.empty()) return card_.name;
+#endif
+    return graphics_card();
+}
+
 void Launcher::report_problem() {
     const auto encode = [](const std::string& text) {
         std::string encoded;
@@ -3239,12 +3259,16 @@ void Launcher::report_problem() {
         }
         return encoded;
     };
-    std::string body = std::string("abyssport ") + ABYSS_VERSION + (std::getenv("ABYSS_LAUNCHER_PLAY") ? ", from RecompLauncher" : "") +
-                       "\n\nWhat happened:\n\n\nPlease attach " + (crash_ready_ ? "abyss-crash-report.zip" : "abyss.log") +
-                       " (the folder has just opened).\n";
-    if (!crash_summary_.empty()) body += "\nThe crash:\n```\n" + crash_summary_ + "```\n";
-    const std::string url = "https://github.com/SickSartori/abyssport/issues/new?body=" + encode(body) +
-                            (crash_ready_ ? "&title=" + encode("The game crashed") : std::string());
+    // How it was installed, Windows and the graphics card (the launcher's word for them in the game's menu: start_game).
+    OSVERSIONINFOW windows = {sizeof(windows)};
+    if (const auto read = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))) read(&windows);
+    const std::string system = install_kind() + ", Windows " + std::to_string(windows.dwMajorVersion) + "." + std::to_string(windows.dwMinorVersion) + "." +
+                               std::to_string(windows.dwBuildNumber) + ", " + card_name();
+    // The form (.github/ISSUE_TEMPLATE/bug_report.yml) takes its fields from the address; the player writes what happened,
+    // adds the file that is shown and sends it, signed in on GitHub.
+    std::string url = "https://github.com/SickSartori/abyssport/issues/new?template=bug_report.yml&version=" ABYSS_VERSION "&copy=" + encode(title_id_) + "&system=" + encode(system);
+    if (crash_ready_) url += "&title=" + encode("The game crashed");
+    if (!crash_summary_.empty()) url += "&what=" + encode("\n\nThe crash:\n```\n" + crash_summary_ + "```\n");
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     show_log();
 }
@@ -3930,6 +3954,7 @@ void Launcher::init_in_game(SDL_GPUDevice* device, void (*apply)(const char* key
     game_directory_ = fs::current_path();  // the game runs in its own folder
     find_data_directory();                 // (the launcher's ABYSS_DATA_DIR; none: the game's folder, as before)
     game_ready_ = program_ready_ = true;
+    if (const char* copy = std::getenv("ABYSS_COPY")) title_id_ = copy;
     load_fonts();
     load_art();
 }

@@ -118,7 +118,8 @@
     ]
   },
   "actions": [
-    { "id": "saves", "label": "Saves", "help": "Your saved games.", "open": "saves" }
+    { "id": "saves", "label": "Saves", "help": "Your saved games.", "open": "saves" },
+    { "id": "logs", "label": "Logs", "help": "The log of each session, for a report.", "open": "logs" }
   ],
   "system": {
     "windows": { "version": "10.0.18362" },
