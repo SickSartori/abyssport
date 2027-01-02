@@ -21,6 +21,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -30,6 +31,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -63,7 +65,7 @@
 #include "saves_backup.h"
 #include "update_check.h"
 #ifndef ABYSS_LAUNCHER_IN_GAME
-#include <winhttp.h>
+#include "update_install.h"
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan_core.h>   // (SDL's copy: game_card)
 #include <SDL3/SDL_vulkan.h>
@@ -720,41 +722,23 @@ struct UpdateCheck {
     int state = 3;  // 0 checking, 1 up to date, 2 newer found, 3 none (off, failed, or the game's menu)
     std::string version, url;
     std::vector<std::string> points;  // what is new, from the release's notes
+    std::string setup_url, sums_url;  // the release's installer and its SHA256SUMS
+    bool can_install = false;         // this program is signed: a downloaded installer can be compared with it
+    int download = 0;                 // 0 none, 1 downloading, 2 checked (the player installs it), 3 failed
+    uint64_t received = 0, size = 0;  // of the installer, while it downloads
+    std::atomic<bool> cancel{false};  // the launcher closes
+    fs::path setup_file;
 };
 #ifndef ABYSS_LAUNCHER_IN_GAME
 constexpr char kRepository[] = "SickSartori/abyssport";
-// A GET over HTTPS (WinHTTP follows redirects), at most a few seconds each way; the body only when the answer is 200.
-std::string https_get(const std::wstring& url, const wchar_t* headers, DWORD* status) {
-    std::string body;
-    *status = 0;
-    wchar_t host[256] = {}, path[2048] = {}, query[2048] = {};
-    URL_COMPONENTS parts = {sizeof(parts)};
-    parts.lpszHostName = host;
-    parts.dwHostNameLength = 256;
-    parts.lpszUrlPath = path;
-    parts.dwUrlPathLength = 2048;
-    parts.lpszExtraInfo = query;
-    parts.dwExtraInfoLength = 2048;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return body;
-    const std::wstring target = std::wstring(path) + query;
-    const std::string version = ABYSS_VERSION;
-    const std::wstring agent = L"abyssport/" + std::wstring(version.begin(), version.end());
-    HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
-    if (session) WinHttpSetTimeouts(session, 5000, 5000, 5000, 5000);   // (closing the launcher waits for it)
-    HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
-    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", target.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr;
-    DWORD size = sizeof(*status);
-    if (request && WinHttpSendRequest(request, headers ? headers : WINHTTP_NO_ADDITIONAL_HEADERS, headers ? static_cast<DWORD>(-1) : 0, nullptr, 0, 0, 0) &&
-        WinHttpReceiveResponse(request, nullptr) &&
-        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, status, &size, nullptr) && *status == 200) {
-        char buffer[16384];
-        DWORD read = 0;
-        while (WinHttpReadData(request, buffer, sizeof(buffer), &read) && read) body.append(buffer, read);
-    }
-    if (request) WinHttpCloseHandle(request);
-    if (connection) WinHttpCloseHandle(connection);
-    if (session) WinHttpCloseHandle(session);
-    return body;
+std::string update_get(const std::string& url, const wchar_t* headers, unsigned long* status, const std::function<bool(uint64_t, uint64_t)>& progress = nullptr) {
+    const std::string agent = "abyssport/" ABYSS_VERSION;
+    return update::https_get(std::wstring(url.begin(), url.end()), std::wstring(agent.begin(), agent.end()).c_str(), headers, status, progress);
+}
+fs::path program_file() {
+    std::wstring path(32768, 0);
+    path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+    return path;
 }
 // ABYSS_UPDATE_TEST=<version>: the launcher takes itself for that version (a test of the notice).
 const char* update_test() {
@@ -762,22 +746,52 @@ const char* update_test() {
     static const bool set = GetEnvironmentVariableA("ABYSS_UPDATE_TEST", version, sizeof(version)) > 0;
     return set ? version : nullptr;
 }
-// The latest release on GitHub: its tag, its page (only the repository's own) and the points of its notes.
+// The latest release on GitHub: its tag, its page and files (only the repository's own) and the points of its notes.
 void check_for_updates(UpdateCheck* check) {
-    wchar_t latest[160];
-    std::swprintf(latest, 160, L"https://api.github.com/repos/%hs/releases/latest", kRepository);
-    DWORD status = 0;
-    const std::string body = https_get(latest, L"Accept: application/vnd.github+json\r\n", &status);
+    unsigned long status = 0;
+    const std::string body = update_get(std::string("https://api.github.com/repos/") + kRepository + "/releases/latest", L"Accept: application/vnd.github+json\r\n", &status);
     const std::string tag = update::json_text(body, "tag_name"), url = update::json_text(body, "html_url");
+    const bool newer = !tag.empty() && update::version_numbers(tag) > update::version_numbers(update_test() ? update_test() : ABYSS_VERSION);
+    const bool can_install = newer && !update::file_publisher(program_file()).empty();
     std::lock_guard<std::mutex> lock(check->mutex);
-    if (tag.empty()) {
-        check->state = 3;
-        return;
-    }
-    check->state = update::version_numbers(tag) > update::version_numbers(update_test() ? update_test() : ABYSS_VERSION) ? 2 : 1;
+    check->state = tag.empty() ? 3 : newer ? 2 : 1;
+    if (tag.empty()) return;
     check->version = tag;
+    check->can_install = can_install;
     check->url = update::release_link(url, kRepository, "tag/") ? url : std::string("https://github.com/") + kRepository + "/releases";
+    const std::string marker = "\"browser_download_url\":\"";
+    for (size_t at = body.find(marker); at != std::string::npos; at = body.find(marker, at + 1)) {
+        const size_t start = at + marker.size(), end = body.find('"', start);
+        const std::string asset = body.substr(start, end - start);
+        if (!update::release_link(asset, kRepository, "download/")) continue;
+        const auto ends = [&asset](const std::string& with) { return asset.size() > with.size() && asset.compare(asset.size() - with.size(), std::string::npos, with) == 0; };
+        if (ends("-setup.exe")) check->setup_url = asset;
+        if (ends("/SHA256SUMS")) check->sums_url = asset;
+    }
     check->points = update::release_points(update::json_text(body, "body"), 6);
+}
+// The release's SHA256SUMS, then its installer: kept (in %TEMP%\abyssport-update) only if the list has its hash and it is
+// signed by this program's publisher (update_install.h). The player starts it (install_update), never this.
+void download_update(UpdateCheck* check) {
+    std::string setup_url, sums_url;
+    {
+        std::lock_guard<std::mutex> lock(check->mutex);
+        setup_url = check->setup_url, sums_url = check->sums_url;
+    }
+    unsigned long status = 0;
+    const std::string sums = update_get(sums_url, nullptr, &status);
+    const std::string installer = sums.empty() ? std::string() : update_get(setup_url, nullptr, &status, [check](uint64_t received, uint64_t size) {
+        std::lock_guard<std::mutex> lock(check->mutex);
+        check->received = received, check->size = size;
+        return !check->cancel;
+    });
+    std::error_code error;
+    const char* why = nullptr;
+    const fs::path setup = update::save_installer(installer, sums, setup_url.substr(setup_url.rfind('/') + 1), fs::temp_directory_path(error) / "abyssport-update",
+                                                  [](const fs::path& file) { return update::same_publisher(file, program_file()); }, &why);
+    std::lock_guard<std::mutex> lock(check->mutex);
+    check->download = why ? 3 : 2;
+    check->setup_file = setup;
 }
 #endif
 
@@ -965,6 +979,13 @@ private:
     void cancel_setup();
     void update_row();
 #ifndef ABYSS_LAUNCHER_IN_GAME
+    bool installed_copy() const;
+    bool self_update();
+    void start_update_download();
+    void install_update();
+    std::thread download_thread_;
+    bool install_requested_ = false;   // Install pressed: done between frames
+    int download_shown_ = 0;
     // The copies of the saves (saves_backup.h), read again after each change.
     void read_saves();
     void saves_rows();
@@ -1302,6 +1323,10 @@ bool Launcher::start() {
 
 void Launcher::stop() {
     if (setup_thread_.joinable()) cancel_setup();   // closing the launcher ends the tools and compilers too
+    updates_.cancel = true;
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    if (download_thread_.joinable()) download_thread_.join();
+#endif
     if (update_thread_.joinable()) update_thread_.join();
     if (device_) SDL_WaitForGPUIdle(device_);
     if (ImGui::GetCurrentContext()) {
@@ -3173,21 +3198,78 @@ void Launcher::how_page(float now) {
 // About's row: looking, up to date, or the new version with its page (nothing when the check is off or failed).
 void Launcher::update_row() {
     const Texts& t = T();
-    int state;
+    int state, download;
     std::string version, url;
     {
         std::lock_guard<std::mutex> lock(updates_.mutex);
-        state = updates_.state, version = updates_.version, url = updates_.url;
+        state = updates_.state, download = updates_.download, version = updates_.version, url = updates_.url;
     }
     if (state == 3 || !settings_int("check_updates", 1)) return;
     if (state == 2) {
         char found[96];
         std::snprintf(found, sizeof(found), t.update_found, version.c_str());
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (self_update() && download != 3) {   // the notice's page: the download, its progress, Install
+            if (status(false, found, in_language("Downloads and checks the installer; you start it", "Scarica e verifica l'installer; lo avvii tu", "Baixa e verifica o instalador; você o inicia", "Descarga y comprueba el instalador; lo inicias tú"),
+                       in_language("Update", "Aggiorna", "Atualizar", "Actualizar"), "##update")) {
+                update_prompt_ = true;
+                page_ = Page::kPlay;
+                menu_cursor_ = 0;
+                page_since_ = static_cast<float>(ImGui::GetTime());
+            }
+            return;
+        }
+#endif
         if (status(false, found, t.update_sub, t.update_open, "##update")) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     } else {
         status(true, state == 0 ? t.checking : t.up_to_date, "", nullptr, "##uptodate");
     }
 }
+
+#ifndef ABYSS_LAUNCHER_IN_GAME
+// Made by the installer: its uninstaller is beside the program.
+bool Launcher::installed_copy() const {
+    return install_kind() == "Installer";
+}
+
+// Whether the launcher downloads and starts the update itself: an installed copy of a signed program, and a release with its
+// installer and SHA256SUMS. The others go to the release's page.
+bool Launcher::self_update() {
+    if (!installed_copy()) return false;
+    std::lock_guard<std::mutex> lock(updates_.mutex);
+    return updates_.can_install && !updates_.setup_url.empty() && !updates_.sums_url.empty();
+}
+
+void Launcher::start_update_download() {
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        if (updates_.download == 1) return;
+        updates_.download = 1;
+        updates_.received = updates_.size = 0;
+    }
+    if (download_thread_.joinable()) download_thread_.join();   // (an earlier one, finished)
+    download_thread_ = std::thread(download_update, &updates_);
+}
+
+// Install pressed: the installer, which waited in %TEMP%, is checked again and started, and the launcher closes, so that it
+// can replace the program's files. Should Windows refuse to start it, Explorer shows it instead.
+void Launcher::install_update() {
+    fs::path setup;
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        setup = updates_.setup_file;
+        if (!update::same_publisher(setup, program_file())) {
+            updates_.download = 3;
+            return;
+        }
+    }
+    if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", setup.c_str(), nullptr, setup.parent_path().c_str(), SW_SHOWNORMAL)) <= 32) {
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + setup.wstring() + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+    }
+    done_ = true;
+}
+#endif
+
 bool Launcher::update_available() {
     if (!settings_int("check_updates", 1)) return false;
     std::lock_guard<std::mutex> lock(updates_.mutex);
@@ -3214,8 +3296,43 @@ void Launcher::page_update() {
         cursor_ += size.y + px(10);
     }
     cursor_ += px(8);
-    if (big_button(t.update_page, "##update_page", false)) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    lead(t.update_portable_note);
+#ifndef ABYSS_LAUNCHER_IN_GAME
+    int download;
+    uint64_t received, size;
+    {
+        std::lock_guard<std::mutex> lock(updates_.mutex);
+        download = updates_.download, received = updates_.received, size = updates_.size;
+    }
+    if (download != download_shown_ && !menu_has_focus_) focus_panel_ = true;   // the button pressed is gone: the next one is selected
+    download_shown_ = download;
+    if (download == 1) {
+        std::snprintf(line, sizeof(line), in_language("%.1f of %.1f MB", "%.1f di %.1f MB", "%.1f de %.1f MB", "%.1f de %.1f MB"), received / 1048576.0, size / 1048576.0);
+        status(false, in_language("Downloading the update...", "Scarico l'aggiornamento...", "Baixando a atualização...", "Descargando la actualización..."), size ? line : "", nullptr, "##downloading", true);
+        if (size) {   // the bar under the row
+            const float y = origin_.y + cursor_ - px(14), part = std::min(1.0f, static_cast<float>(received) / static_cast<float>(size));
+            list_->AddRectFilled(ImVec2(origin_.x, y), ImVec2(origin_.x + panel_width_, y + px(4)), fade(IM_COL32(255, 255, 255, 30)));
+            list_->AddRectFilled(ImVec2(origin_.x, y), ImVec2(origin_.x + panel_width_ * part, y + px(4)), fade(kGold));
+        }
+        return;   // (no Later: the download goes on in any case)
+    }
+    if (download == 2) {
+        if (big_button(in_language("INSTALL", "INSTALLA", "INSTALAR", "INSTALAR"), "##update_install", true)) install_requested_ = true;
+        lead(in_language("The launcher closes and the installer opens. Your saves and settings stay.", "Il launcher si chiude e si apre l'installer. Salvataggi e impostazioni restano.",
+                         "O launcher fecha e o instalador abre. Seus saves e configurações ficam.", "El launcher se cierra y se abre el instalador. Tus partidas y ajustes se quedan."));
+    } else if (download != 3 && self_update()) {
+        if (big_button(in_language("UPDATE", "AGGIORNA", "ATUALIZAR", "ACTUALIZAR"), "##update_big", true)) start_update_download();
+    } else
+#endif
+    {
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (download == 3) status(false, in_language("The update could not be downloaded or checked", "Non è stato possibile scaricare o verificare l'aggiornamento", "Não foi possível baixar ou verificar a atualização", "No se pudo descargar o comprobar la actualización"), "", nullptr, "##failed");
+#endif
+        if (big_button(t.update_page, "##update_page", false)) ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (!installed_copy())
+#endif
+            lead(t.update_portable_note);
+    }
     if (small_button(t.update_later, ImVec2(origin_.x, origin_.y + cursor_), "##update_later")) {
         update_prompt_ = false;
         page_since_ = static_cast<float>(ImGui::GetTime());
@@ -4185,6 +4302,9 @@ int Launcher::run() {
             stop();
             return ok ? 0 : 1;
         }
+#ifndef ABYSS_LAUNCHER_IN_GAME
+        if (std::exchange(install_requested_, false)) install_update();
+#endif
         if (play_) {
             play_ = false;
             start_game();

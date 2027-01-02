@@ -40,6 +40,11 @@
   `saves_backup`, next to `saves`, and checks the copy; Restore puts one back, and the saves it replaces become a backup
   themselves. Not in the F1 menu, as the game has its saves open.
 - **Your PC**, on the launcher's first page: the graphics card the game will use, the screen and its refresh rate.
+- **The launcher installs updates**, in a copy made with the installer: Update, in the notice of a new version, downloads
+  the new installer, checks it against the release's list of hashes and its signature, and Install starts it. Nothing is
+  downloaded or started before you press. The zip still opens the release's page, and RecompLauncher updates by itself.
+  Tried with the 0.1.3 installer taken from a folder, not with a download from GitHub: the first one will be the
+  version after this.
 
 ### Changed
 

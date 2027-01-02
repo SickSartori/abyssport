@@ -79,8 +79,11 @@ launcher then brings the game to the new version by itself, without your
 copy: seconds, or a few minutes when a version changes how the game's
 code is compiled.
 
-Installer: run the new installer; it installs over the old version and
-removes the files the old version had that this one no longer uses.
+Installer: press Update in the launcher's notice of a new version: it
+downloads the new installer, checks it and, when you press Install,
+starts it. Or run the new installer yourself: it installs over the old
+version and removes the files the old version had that this one no
+longer uses.
 
 Portable zip: the zip holds a folder named after its version
 (abyssport-0.1.3, say). Extract it, then copy what is inside that folder

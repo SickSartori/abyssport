@@ -231,10 +231,16 @@ add_test(NAME settings COMMAND settings_test)
 add_executable(user_names_test tests/user_names_test.cpp)
 target_include_directories(user_names_test PRIVATE src/core src/launcher)
 add_test(NAME user_names COMMAND user_names_test)
-# the launcher's copies of the saves
+# the launcher's copies of the saves, and the checks on a downloaded installer
 add_executable(saves_backup_test tests/saves_backup_test.cpp)
 target_include_directories(saves_backup_test PRIVATE src/launcher)
 add_test(NAME saves_backup COMMAND saves_backup_test)
+if(WIN32)
+    add_executable(update_install_test tests/update_install_test.cpp src/launcher/update_install.cpp)
+    target_include_directories(update_install_test PRIVATE src/launcher)
+    target_link_libraries(update_install_test PRIVATE winhttp wintrust crypt32 bcrypt)
+    add_test(NAME update_install COMMAND update_install_test)
+endif()
 
 # The game compiled on the player's PC, again after an update (tools/build_game.py), with a game of one line.
 find_package(Python3 COMPONENTS Interpreter)
@@ -245,7 +251,7 @@ endif()
 # The launcher: the first screen (the game ready or not, settings, controls, how the console's touch and tilt are
 # played on a PC); Play starts abyss. In the look of mc3port's and sm2port's launchers, on SDL3. A window program:
 # no console behind it.
-add_executable(abyssport WIN32 src/launcher/launcher.cpp res/utf8.rc src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
+add_executable(abyssport WIN32 src/launcher/launcher.cpp src/launcher/update_install.cpp res/utf8.rc src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c)
 target_include_directories(abyssport PRIVATE src/core src/platform "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/generated"
     "${sdl3_SOURCE_DIR}/src/video/khronos")   # (Vulkan's headers)
 target_compile_options(abyssport PRIVATE -w)
@@ -256,7 +262,7 @@ target_compile_definitions(abyssport PRIVATE ABYSS_VERSION="${PROJECT_VERSION}" 
 target_link_options(abyssport PRIVATE -s)
 # settings.c is the runtime's, written for POSIX: the Windows layer in front of it here too.
 set_property(SOURCE src/core/settings.c src/platform/win32_compat.c src/platform/platform_win32.c APPEND PROPERTY COMPILE_OPTIONS ${ABYSS_COMPAT})
-target_link_libraries(abyssport PRIVATE imgui SDL3::SDL3-static pthread winhttp ole32 shell32 uuid)
+target_link_libraries(abyssport PRIVATE imgui SDL3::SDL3-static pthread winhttp wintrust crypt32 bcrypt ole32 shell32 uuid)
 # Barlow Semi Condensed (SIL Open Font License, third_party/fonts): the launcher's letters, beside the program.
 add_custom_command(TARGET abyssport POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/third_party/fonts" "$<TARGET_FILE_DIR:abyssport>/fonts"

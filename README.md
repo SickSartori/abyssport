@@ -70,7 +70,8 @@ Next to `abyssport.exe` are only `README.txt`, `docs` (this guide, the changelog
 The game already made and your saves are kept. The launcher then brings the game to the new version by itself,
 without your copy: seconds, or a few minutes when a version changes how the game's code is compiled.
 
-- **Installer**: run the new one over the old version. It removes the old version's files this one no longer uses.
+- **Installer**: from 0.1.4 on, press **Update** in the launcher's notice: it downloads the new installer, checks it
+  and, when you press Install, starts it. Or run the new one over the old version yourself. It removes the old version's files this one no longer uses.
 - **Zip**: its top folder is named after the version (`abyssport-0.1.3`). Copy what is inside it into your old folder,
   the one with `game` in it, replacing the files; a new folder on its own has no game and would make it again
   (15 minutes). The folders up to 0.1.2 kept beside
@@ -244,7 +245,8 @@ authors published them.
 abyssport collects no personal data and has no telemetry, and nothing is downloaded while it prepares or runs the
 game. The only connection it makes on its own is the update check: when the launcher opens, it asks `api.github.com`
 for this project's latest release and tells you if there is a newer one. Settings, Game, Updates turns it off; started
-from RecompLauncher, it is always off.
+from RecompLauncher, it is always off. Only if you then press Update, it downloads that release's installer and its
+`SHA256SUMS` from GitHub.
 
 ## Supporting the project
 
