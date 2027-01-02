@@ -3393,7 +3393,7 @@ void Launcher::report_problem() {
                                std::to_string(windows.dwBuildNumber) + ", " + card_name();
     // The form (.github/ISSUE_TEMPLATE/bug_report.yml) takes its fields from the address; the player writes what happened,
     // adds the file that is shown and sends it, signed in on GitHub.
-    std::string url = "https://github.com/SickSartori/abyssport/issues/new?template=bug_report.yml&version=" ABYSS_VERSION "&copy=" + encode(title_id_) + "&system=" + encode(system);
+    std::string url = "https://github.com/SickSartori/abyssport/issues/new?template=bug_report.yml&version=" ABYSS_VERSION "&copy=" + (game_ready_ || in_game_ ? encode(title_id_) : std::string()) + "&system=" + encode(system);
     if (crash_ready_) url += "&title=" + encode("The game crashed");
     if (!crash_summary_.empty()) url += "&what=" + encode("\n\nThe crash:\n```\n" + crash_summary_ + "```\n");
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -4244,7 +4244,7 @@ int Launcher::run() {
     if (const char* device = std::getenv("ABYSS_LAUNCHER_DEVICE")) how_device_ = std::clamp(std::atoi(device), 0, 2);   // (0 keyboard and mouse, 1 DualSense, 2 Xbox)
 #ifndef ABYSS_LAUNCHER_IN_GAME
     const char* volume = std::getenv("RECOMP_VOLUME");   // (a test's 0 silences the launcher too)
-    const bool music_on = !shot && !prepare_auto_ && !std::getenv("ABYSS_LAUNCHER_AUTOPLAY") && !std::getenv("ABYSS_LAUNCHER_PLAY") && !(volume && std::atof(volume) <= 0);
+    const bool music_on = !shot && !std::getenv("ABYSS_LAUNCHER_PREPARE") && !std::getenv("ABYSS_LAUNCHER_AUTOPLAY") && !std::getenv("ABYSS_LAUNCHER_PLAY") && !(volume && std::atof(volume) <= 0);
 #endif
     SDL_GPUTexture* offscreen = nullptr;
     Uint64 last = SDL_GetPerformanceCounter();
